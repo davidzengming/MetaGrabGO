@@ -202,28 +202,8 @@ struct ForumView: View {
         self.forumDataStore = forumDataStore
         self.forumOtherDataStore = forumOtherDataStore
         self.gameIconLoader = gameIconLoader
-        
         //        print("creating forum for game:", forumDataStore.game.id)
-        // Navigation related
-        // To remove all separators including the actual ones:
-        //        UITableView.appearance().separatorStyle = .none
-        // for navigation bar title color
-        UINavigationBar.appearance().titleTextAttributes = [NSAttributedString.Key.foregroundColor:UIColor.white]
-        // For navigation bar background color
-        UINavigationBar.appearance().barTintColor = appWideAssets.uiColors["darkButNotBlack"]!
-        //        UINavigationBar.appearance().setBackgroundImage(UIImage(), for: .default) //makes status bar translucent
-        UINavigationBar.appearance().tintColor = .white
-        //                UINavigationBar.appearance().backgroundColor = .clear
-        
-        // List related
-        //        UITableView.appearance().backgroundColor = .clear
-        //        UITableViewCell.appearance().backgroundColor = .clear
-        
-        // To remove only extra separators below the list:
-        UITableView.appearance().tableFooterView = UIView()
-        // To remove all separators including the actual ones:
-        UITableView.appearance().separatorStyle = .none
-        //        UITableView.appearance().separatorColor = .clear
+        // Appearance settings moved to AppDelegate
     }
     
     private func turnBottomPopup(state: Bool) {

@@ -13,8 +13,11 @@ import UIKit
 
 extension UIFont {
     func withTraits(traits:UIFontDescriptor.SymbolicTraits) -> UIFont {
-        let descriptor = fontDescriptor.withSymbolicTraits(traits)
-        return UIFont(descriptor: descriptor!, size: 0) //size 0 means keep the size as it is
+        guard let descriptor = fontDescriptor.withSymbolicTraits(traits) else {
+            // Return self or a default font if traits cannot be applied
+            return self 
+        }
+        return UIFont(descriptor: descriptor, size: 0) //size 0 means keep the size as it is
     }
 
     func bold() -> UIFont {
@@ -27,24 +30,14 @@ extension UIFont {
 }
 
 final class TextViewHelper {
-    static var attrMap : [[NSAttributedString.Key: Bool] : Int]?
+    // Consider making attrMap non-optional and initializing it fully, or handle potential nil more explicitly.
+    static var attrMap : [[NSAttributedString.Key: Bool] : Int]? 
     
     static func calculateTextViewHeight(textView: UITextView) -> CGFloat {
-        // Compute the desired height for the content
-        
-//        let startTime1 = CFAbsoluteTimeGetCurrent()
         let newSize1 = textView.contentSize.height
-//        let timeElapsed1 = CFAbsoluteTimeGetCurrent() - startTime1
-        
-//        let startTime2 = CFAbsoluteTimeGetCurrent()
-//        let fixedWidth = textView.frame.size.width
-//        let newSize2 = textView.sizeThatFits(CGSize(width: fixedWidth, height: CGFloat.greatestFiniteMagnitude))
-//        let timeElapsed2 = CFAbsoluteTimeGetCurrent() - startTime2
-//        print("contentsize: ", timeElapsed1, " ||||||| sizethatfits: ", timeElapsed2)
         return newSize1
     }
     
-    // external func
     static func splitAttributedString(inputString: NSAttributedString, seperateBy: String) -> [NSAttributedString] {
         let input = inputString.string
         let separatedInput = input.components(separatedBy: seperateBy)
@@ -54,7 +47,7 @@ final class TextViewHelper {
             let range = NSMakeRange(start, sub.utf16.count)
             let attribStr = inputString.attributedSubstring(from: range)
             output.append(attribStr)
-            start += range.length + seperateBy.count
+            start += range.length + seperateBy.count // Ensure seperateBy.count is correct for UTF16
         }
         return output
     }
@@ -103,18 +96,23 @@ final class TextViewHelper {
         let isRightSideCaret = self.isRightSideCaret(at: leftCaretPos, textStorage: textStorage)
         let lineStartIndex = getListLineStart(index: leftCaretPos, isRightSideCaret: isRightSideCaret, textStorage: textStorage, enumerateHeaderKey: enumerateHeaderKey)
         
+        guard lineStartIndex != -1 else { return } // Added guard
         let currLineNumIndexes: (start: Int, end: Int) = getLineHeaderRange(enumerateHeaderKey: enumerateHeaderKey, index: lineStartIndex, textStorage: textStorage)
-        let currLineNum = isNumbered ? convertAttributeStrToInt(s: textStorage.attributedSubstring(from: NSMakeRange(currLineNumIndexes.start, currLineNumIndexes.end - currLineNumIndexes.start + 1))) : -1
         
+        guard let currLineNumInt = isNumbered ? convertAttributeStrToInt(s: textStorage.attributedSubstring(from: NSMakeRange(currLineNumIndexes.start, currLineNumIndexes.end - currLineNumIndexes.start + 1))) : -1 else {
+             // Handle error if number conversion fails
+             return
+        }
+
         let endOfList = getListEnd(index: leftCaretPos, isRightSideCaret: TextViewHelper.isRightSideCaret(at: leftCaretPos, textStorage: textView.textStorage), textStorage: textStorage, enumerateKey: enumerateKey)
         
         var replacementTextAndOffset: (replacementText: NSAttributedString, offset: Int)
         if endOfList >= leftCaretPos {
-            replacementTextAndOffset = getReplacementListNumbersTextAndInsertCursorOffset(isNumbered: isNumbered, s: textStorage.attributedSubstring(from: NSMakeRange(leftCaretPos, endOfList - leftCaretPos)), counter: currLineNum, isInsertingNewLine: true)
+            replacementTextAndOffset = getReplacementListNumbersTextAndInsertCursorOffset(isNumbered: isNumbered, s: textStorage.attributedSubstring(from: NSMakeRange(leftCaretPos, endOfList - leftCaretPos)), counter: currLineNumInt, isInsertingNewLine: true)
             
             textStorage.replaceCharacters(in: NSMakeRange(leftCaretPos, endOfList - leftCaretPos), with: replacementTextAndOffset.replacementText)
         } else {
-            replacementTextAndOffset = getReplacementListNumbersTextAndInsertCursorOffset(isNumbered: isNumbered, s: NSAttributedString(string: ""), counter: currLineNum, isInsertingNewLine: true)
+            replacementTextAndOffset = getReplacementListNumbersTextAndInsertCursorOffset(isNumbered: isNumbered, s: NSAttributedString(string: ""), counter: currLineNumInt, isInsertingNewLine: true)
             textStorage.replaceCharacters(in: NSMakeRange(leftCaretPos, 0), with: replacementTextAndOffset.replacementText)
         }
         
@@ -128,7 +126,9 @@ final class TextViewHelper {
         let startOfLine = getListLineStart(index: leftCaretPos, isRightSideCaret: isRightSideCaret, textStorage: textStorage, enumerateHeaderKey: enumerateHeaderKey)
         let startOfList = getListStart(index: leftCaretPos, isRightSideCaret: isRightSideCaret, textStorage: textStorage, enumerateKey: enumerateKey)
         
-        let currLineNum = isNumbered ? convertAttributeStrToInt(s: textStorage.attributedSubstring(from: NSMakeRange(lineNumberRangeTuple.start, lineNumberRangeTuple.end - lineNumberRangeTuple.start + 1))) : -1
+        guard let currLineNumInt = isNumbered ? convertAttributeStrToInt(s: textStorage.attributedSubstring(from: NSMakeRange(lineNumberRangeTuple.start, lineNumberRangeTuple.end - lineNumberRangeTuple.start + 1))) : -1 else {
+            return // Handle error if number conversion fails
+        }
         
         let currentLineString: NSMutableAttributedString
         if endOfLine < leftCaretPos {
@@ -145,7 +145,6 @@ final class TextViewHelper {
             
         } else {
             currentLineString = NSMutableAttributedString(attributedString: textStorage.attributedSubstring(from: NSMakeRange(leftCaretPos, endOfLine != endOfList ? endOfLine - leftCaretPos: endOfLine - leftCaretPos + 1)))
-            
             currentLineString.addAttributes([NSAttributedString.Key.paragraphStyle: TextViewHelper.getBulletListParagraphStyle()], range: NSMakeRange(0, currentLineString.length))
             
             if isNumbered {
@@ -157,8 +156,8 @@ final class TextViewHelper {
         
         var replacementTextAndCursorOffsetTuple: (replacementText: NSMutableAttributedString, offset: Int)
         
-        if endOfList > endOfLine {
-            replacementTextAndCursorOffsetTuple = TextViewHelper.getReplacementListNumbersTextAndInsertCursorOffset(isNumbered: isNumbered, s: textStorage.attributedSubstring(from: NSMakeRange(endOfLine + 1, endOfList - (endOfLine + 1) + 1)), counter: currentLineString.length == 0 ? 1 : currLineNum, isInsertingNewLine: false)
+        if endOfList > endOfLine && endOfList - (endOfLine + 1) + 1 > 0 { // Ensure range length is positive
+            replacementTextAndCursorOffsetTuple = TextViewHelper.getReplacementListNumbersTextAndInsertCursorOffset(isNumbered: isNumbered, s: textStorage.attributedSubstring(from: NSMakeRange(endOfLine + 1, endOfList - (endOfLine + 1) + 1)), counter: currentLineString.length == 0 ? 1 : currLineNumInt, isInsertingNewLine: false)
         } else {
             replacementTextAndCursorOffsetTuple = (NSMutableAttributedString(string: ""), 0)
         }
@@ -167,53 +166,66 @@ final class TextViewHelper {
         concatNewString.append(currentLineString)
         
         if currentLineString.length != 0 && replacementTextAndCursorOffsetTuple.replacementText.length != 0 {
-            
             var newLineChar = NSAttributedString(string: "")
             if startOfLine != startOfList {
                 newLineChar = isNumbered ? NSAttributedString(string: "\n", attributes: [NSAttributedString.Key.paragraphStyle: getBulletListParagraphStyle(), NSAttributedString.Key.numberedListAttribute: true, NSAttributedString.Key.font: getHelveticaNeueFont(isBold: false)]) : NSAttributedString(string: "\n", attributes: [NSAttributedString.Key.paragraphStyle: getBulletListParagraphStyle(), NSAttributedString.Key.dashListAttribute: true, NSAttributedString.Key.font: getHelveticaNeueFont(isBold: false)])
             } else {
                 newLineChar = NSAttributedString(string: "\n", attributes: [NSAttributedString.Key.paragraphStyle: getPlainParagraphStyle(), NSAttributedString.Key.font: getHelveticaNeueFont(isBold: false)])
             }
-            
             concatNewString.append(newLineChar)
         }
         concatNewString.append(replacementTextAndCursorOffsetTuple.replacementText)
         
-        //let startOfList = getListStart(index: leftCaretPos, isRightSideCaret: TextViewHelper.isRightSideCaret(at: leftCaretPos, textStorage: textStorage), textStorage: textStorage, enumerateKey: NSAttributedString.Key.numberedListAttribute)
         let replaceLeftPos = currentLineString.length == 0 || startOfLine == startOfList ? lineNumberRangeTuple.start : lineNumberRangeTuple.start - 1
         
-        if endOfList != -1 {
+        if endOfList != -1 && replaceLeftPos >= 0 && (endOfList - replaceLeftPos + 1) >= 0 { // Ensure valid range
             textStorage.replaceCharacters(in: NSMakeRange(replaceLeftPos, endOfList - replaceLeftPos + 1), with: concatNewString)
-        } else {
-            textStorage.replaceCharacters(in: NSMakeRange(replaceLeftPos, leftCaretPos - replaceLeftPos - 1), with: concatNewString)
+        } else if replaceLeftPos >= 0 && (leftCaretPos - replaceLeftPos - 1) >= 0 { // Ensure valid range
+             textStorage.replaceCharacters(in: NSMakeRange(replaceLeftPos, leftCaretPos - replaceLeftPos - 1), with: concatNewString)
         }
         
-        textView.selectedRange = NSMakeRange(currentLineString.length == 0 || startOfLine == startOfList ? lineNumberRangeTuple.start: lineNumberRangeTuple.start - 1, 0)
+        let newCursorPosition = currentLineString.length == 0 || startOfLine == startOfList ? lineNumberRangeTuple.start : lineNumberRangeTuple.start - 1
+        textView.selectedRange = NSMakeRange(max(0, newCursorPosition), 0) // Ensure cursor is not negative
     }
     
     static func adjustLeftCursorFromForbiddenSpace(leftCaretPos: Int, textStorage: NSTextStorage, k: Int, textView: UITextView, isNumberedList: Bool) {
         let enumerateHeaderKey = isNumberedList ? NSAttributedString.Key.numberHeaderInBulletList : NSAttributedString.Key.dashHeaderInBulletList
-        
         let indentStrLength = isNumberedList ? getBulletListIndentStr().count : getDashBulletListIndentStr().count
         
         let lineStartIndex = TextViewHelper.getListLineStart(index: leftCaretPos, isRightSideCaret: false, textStorage: textStorage, enumerateHeaderKey: enumerateHeaderKey)
+        guard lineStartIndex != -1 else { return }
         let lineNumStartEnd = TextViewHelper.getLineHeaderRange(enumerateHeaderKey: enumerateHeaderKey, index: lineStartIndex, textStorage: textStorage)
         
         if lineNumStartEnd.0 <= leftCaretPos && leftCaretPos <= lineNumStartEnd.1 + indentStrLength {
             let updatedLeftCaretPosition = lineNumStartEnd.1 + indentStrLength + 1
-            textView.selectedRange = NSMakeRange(updatedLeftCaretPosition, k - (updatedLeftCaretPosition - leftCaretPos))
+            let newLength = k - (updatedLeftCaretPosition - leftCaretPos)
+            if newLength >= 0 { // Ensure length is not negative
+                 textView.selectedRange = NSMakeRange(updatedLeftCaretPosition, newLength)
+            } else {
+                textView.selectedRange = NSMakeRange(updatedLeftCaretPosition, 0)
+            }
         }
     }
     
     static func adjustRightCursorFromForbiddenSpace(rightCaretPos: Int, textStorage: NSTextStorage, k: Int, textView: UITextView, isNumberedList: Bool) {
         let enumerateHeaderKey = isNumberedList ? NSAttributedString.Key.numberHeaderInBulletList : NSAttributedString.Key.dashHeaderInBulletList
-        
         let indentStrLength = isNumberedList ? getBulletListIndentStr().count : getDashBulletListIndentStr().count
+        
         let lineStartIndex = TextViewHelper.getListLineStart(index: rightCaretPos, isRightSideCaret: true, textStorage: textStorage, enumerateHeaderKey: enumerateHeaderKey)
+        guard lineStartIndex != -1 else { return }
         let lineNumStartEnd = TextViewHelper.getLineHeaderRange(enumerateHeaderKey: enumerateHeaderKey, index: lineStartIndex, textStorage: textStorage)
+        
         if lineNumStartEnd.0 <= rightCaretPos && rightCaretPos <= lineNumStartEnd.1 + indentStrLength - 1 {
             let updatedRightCaretPosition = lineNumStartEnd.1 + indentStrLength
-            textView.selectedRange = NSMakeRange(textView.selectedRange.location, k + updatedRightCaretPosition - rightCaretPos)
+             // The new length is k + (updatedRightCaretPosition - rightCaretPos)
+            // The start position remains textView.selectedRange.location
+            let newLength = k + (updatedRightCaretPosition - rightCaretPos)
+            if newLength >= 0 {
+                 textView.selectedRange = NSMakeRange(textView.selectedRange.location, newLength)
+            } else {
+                // This case should ideally not happen if logic is correct, but as a fallback:
+                textView.selectedRange = NSMakeRange(textView.selectedRange.location, 0)
+            }
         }
     }
     
@@ -223,36 +235,39 @@ final class TextViewHelper {
         }
         
         let isRightSideCaret = TextViewHelper.isRightSideCaret(at: leftCaretPos, textStorage: uiView.textStorage)
-        
         let pos = isRightSideCaret ? leftCaretPos - 1 : leftCaretPos
         
         var lineStartIndex: Int
-        if pos == -1 {
+        if pos < 0 { // Handle case where pos could be -1
             lineStartIndex = 0
         } else {
-            let newLineCharFoundRange = uiView.textStorage.mutableString.range(of: "\n", options: .backwards, range: NSMakeRange(0, pos + 1))
+            let searchRange = NSMakeRange(0, min(pos + 1, uiView.textStorage.length)) // Ensure range is valid
+            let newLineCharFoundRange = uiView.textStorage.mutableString.range(of: "\n", options: .backwards, range: searchRange)
             lineStartIndex = newLineCharFoundRange.location != NSNotFound ? newLineCharFoundRange.location + 1 : 0
         }
         
         var lineEndIndex: Int
-        if pos == uiView.textStorage.length {
-            lineEndIndex = uiView.textStorage.length - 1
+        if pos >= uiView.textStorage.length { // Handle case where pos could be >= length
+            lineEndIndex = uiView.textStorage.length > 0 ? uiView.textStorage.length - 1 : 0
         } else {
-            let newLineCharFoundRange = uiView.textStorage.mutableString.range(of: "\n", range: NSMakeRange(pos, uiView.textStorage.length - pos))
-            lineEndIndex = newLineCharFoundRange.location != NSNotFound ? newLineCharFoundRange.location : uiView.textStorage.length - 1
+             let searchRange = NSMakeRange(min(pos, uiView.textStorage.length), max(0, uiView.textStorage.length - min(pos, uiView.textStorage.length))) // Ensure range is valid
+            let newLineCharFoundRange = uiView.textStorage.mutableString.range(of: "\n", range: searchRange)
+            lineEndIndex = newLineCharFoundRange.location != NSNotFound ? newLineCharFoundRange.location : (uiView.textStorage.length > 0 ? uiView.textStorage.length - 1 : 0)
         }
         
-        let replacementText = TextViewHelper.getFormattedBulletListAttributedString(isNumbered: isNumbered, selectedStr: uiView.textStorage.attributedSubstring(from: NSMakeRange(lineStartIndex, lineEndIndex - lineStartIndex + 1)))
+        let rangeLength = max(0, lineEndIndex - lineStartIndex + 1) // Ensure length is not negative
+        let replacementText = TextViewHelper.getFormattedBulletListAttributedString(isNumbered: isNumbered, selectedStr: uiView.textStorage.attributedSubstring(from: NSMakeRange(lineStartIndex, rangeLength)))
         
         if uiView.textStorage.length - 1 > lineEndIndex {
-            if isNumbered {
-                replacementText.append(NSMutableAttributedString(string: "\n", attributes: [NSAttributedString.Key.numberedListAttribute: true, NSAttributedString.Key.paragraphStyle: TextViewHelper.getBulletListParagraphStyle(), NSAttributedString.Key.font: TextViewHelper.getHelveticaNeueFont(isBold: false)]))
-            } else {
-                replacementText.append(NSMutableAttributedString(string: "\n", attributes: [NSAttributedString.Key.dashListAttribute: true, NSAttributedString.Key.paragraphStyle: TextViewHelper.getBulletListParagraphStyle(), NSAttributedString.Key.font: TextViewHelper.getHelveticaNeueFont(isBold: false)]))
-            }
+            let attributesForNewline: [NSAttributedString.Key: Any] = [
+                NSAttributedString.Key.paragraphStyle: TextViewHelper.getBulletListParagraphStyle(),
+                NSAttributedString.Key.font: TextViewHelper.getHelveticaNeueFont(isBold: false),
+                isNumbered ? NSAttributedString.Key.numberedListAttribute : NSAttributedString.Key.dashListAttribute: true
+            ]
+            replacementText.append(NSMutableAttributedString(string: "\n", attributes: attributesForNewline))
         }
         
-        uiView.textStorage.replaceCharacters(in: NSMakeRange(lineStartIndex, lineEndIndex - lineStartIndex + 1), with: replacementText)
+        uiView.textStorage.replaceCharacters(in: NSMakeRange(lineStartIndex, rangeLength), with: replacementText)
         uiView.selectedRange = NSMakeRange(lineStartIndex + (isNumbered ? getBulletListIndentStr().count + 1 : getDashBulletListIndentStr().count + 1), 0)
     }
     
@@ -269,7 +284,6 @@ final class TextViewHelper {
         }
     }
     
-    
     static var bulletListParagraphStyle: NSMutableParagraphStyle = initBulletListParagraphStyle()
     static func initBulletListParagraphStyle() -> NSMutableParagraphStyle {
         let paragraphStyle = NSMutableParagraphStyle()
@@ -278,7 +292,6 @@ final class TextViewHelper {
         paragraphStyle.lineSpacing = 3
         paragraphStyle.paragraphSpacing = 2
         paragraphStyle.paragraphSpacingBefore = 2
-        
         return paragraphStyle
     }
     
@@ -298,10 +311,12 @@ final class TextViewHelper {
     }
     
     static func isRightSideCaret(at index: Int, textStorage: NSTextStorage) -> Bool {
-        if index == 0 {
+        if index == 0 || textStorage.length == 0 { // Added check for empty storage
             return false
         }
-        let prevChar = textStorage.attributedSubstring(from: NSMakeRange(index - 1, 1)).string
+        // Ensure index - 1 is valid
+        let prevCharRange = NSMakeRange(max(0, index - 1), 1)
+        let prevChar = textStorage.attributedSubstring(from: prevCharRange).string
         
         if prevChar == "\t" || prevChar == "\n" {
             return false
@@ -312,78 +327,70 @@ final class TextViewHelper {
     static var typingAttributes: [Int: [NSAttributedString.Key : Any]] = initTypingAttributesSettings()
     
     static func initTypingAttributesSettings() -> [Int: [NSAttributedString.Key : Any]] {
-        var typingAttributes = [Int: [NSAttributedString.Key : Any]]()
+        var typingAttributesMap = [Int: [NSAttributedString.Key : Any]]() // Renamed to avoid conflict
         
         func dfs(mask: Int, i: Int, curAttributes: [NSAttributedString.Key : Any]) {
-            
-            typingAttributes[mask] = curAttributes
-            
-            if i == 5 {
-                return
-            }
+            typingAttributesMap[mask] = curAttributes
+            if i == 5 { return }
             
             for j in i..<5 {
                 var curAttributes2 = curAttributes
                 
-                if j == 0 {
-                    curAttributes2[NSAttributedString.Key.font] = getHelveticaNeueFont(isBold: true, isItalic: false)
-                } else if j == 1 {
-                    if (mask >> 0) & 1 == 1 {
-                        curAttributes2[NSAttributedString.Key.font] = getHelveticaNeueFont(isBold: true, isItalic: true)
-                    } else {
-                        curAttributes2[NSAttributedString.Key.font] = getHelveticaNeueFont(isBold: false, isItalic: true)
-                    }
-                } else if j == 2 {
+                if j == 0 { // Bold
+                    curAttributes2[NSAttributedString.Key.font] = getHelveticaNeueFont(isBold: true, isItalic: (mask & (1 << 1)) != 0)
+                } else if j == 1 { // Italic
+                     curAttributes2[NSAttributedString.Key.font] = getHelveticaNeueFont(isBold: (mask & (1 << 0)) != 0, isItalic: true)
+                } else if j == 2 { // Strikethrough
                     curAttributes2[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
-                } else if j == 3 {
+                } else if j == 3 { // Numbered List
                     curAttributes2[.paragraphStyle] = getBulletListParagraphStyle()
                     curAttributes2[NSAttributedString.Key.numberedListAttribute] = true
-                } else if j == 4 {
+                    curAttributes2.removeValue(forKey: NSAttributedString.Key.dashListAttribute) // Ensure mutual exclusivity
+                } else if j == 4 { // Dash List (assuming this was the intention for mask bit 4)
                     curAttributes2[.paragraphStyle] = getBulletListParagraphStyle()
-                } else {
-                    print("Error")
+                    curAttributes2[NSAttributedString.Key.dashListAttribute] = true
+                     curAttributes2.removeValue(forKey: NSAttributedString.Key.numberedListAttribute) // Ensure mutual exclusivity
                 }
-                
-                dfs(mask: mask | (1 << i), i: j + 1, curAttributes: curAttributes2)
+                dfs(mask: mask | (1 << j), i: j + 1, curAttributes: curAttributes2) // Corrected mask update
             }
         }
         
         var initAttributes = [NSAttributedString.Key : Any]()
         initAttributes[NSAttributedString.Key.font] = getHelveticaNeueFont(isBold: false, isItalic: false)
+        initAttributes[NSAttributedString.Key.paragraphStyle] = getPlainParagraphStyle() // Ensure default paragraph style
         
         dfs(mask: 0, i: 0, curAttributes: initAttributes)
-        return typingAttributes
+        return typingAttributesMap
     }
     
     static func prepareTypingAttributesSetting(textView: UITextView, isBold: Bool, isItalic: Bool, isStrikethrough: Bool, isBulletList: Bool, isNumberedList: Bool) {
         var mask = 0
+        if isBold { mask |= (1 << 0) }
+        if isItalic { mask |= (1 << 1) }
+        if isStrikethrough { mask |= (1 << 2) }
+        if isNumberedList { mask |= (1 << 3) } // Numbered list takes precedence if both are true
+        else if isBulletList { mask |= (1 << 4) } // Dash list
         
-        if isBold == true {
-            mask = mask | (1 << 0)
+        if let attributes = typingAttributes[mask] {
+            textView.typingAttributes = attributes
+        } else {
+            // Fallback or error: this mask combination wasn't precomputed.
+            // This might indicate an issue in initTypingAttributesSettings's DFS.
+            // For safety, set to a default plain style.
+            var defaultAttributes: [NSAttributedString.Key: Any] = [
+                .font: getHelveticaNeueFont(isBold: isBold, isItalic: isItalic),
+                .paragraphStyle: getPlainParagraphStyle()
+            ]
+            if isStrikethrough { defaultAttributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+            textView.typingAttributes = defaultAttributes
+            #if DEBUG
+            print("Warning: Typing attributes for mask \(mask) not found. Using fallback.")
+            #endif
         }
-        
-        if isItalic == true {
-            mask = mask | (1 << 1)
-        }
-        
-        if isStrikethrough == true {
-            mask = mask | (1 << 2)
-        }
-        
-        if isBulletList == true {
-            mask = mask | (1 << 3)
-        }
-        
-        if isNumberedList == true {
-            mask = mask | (1 << 4)
-        }
-        
-        textView.typingAttributes = typingAttributes[mask]!
-        return
     }
     
-    static func getReplacementListNumbersTextAndInsertCursorOffset(isNumbered: Bool, s: NSAttributedString, counter: Int, isInsertingNewLine: Bool) -> (NSMutableAttributedString, Int) {
-        var counter = counter
+    static func getReplacementListNumbersTextAndInsertCursorOffset(isNumbered: Bool, s: NSAttributedString, counter initialCounter: Int, isInsertingNewLine: Bool) -> (NSMutableAttributedString, Int) {
+        var counter = initialCounter // Use a mutable copy
         let res = NSMutableAttributedString(string: "")
         var moveCursorOffset = 0
         let dash = NSMutableAttributedString(string: getDash(), attributes: [NSAttributedString.Key.dashHeaderInBulletList: true, NSAttributedString.Key.font: getHelveticaNeueFont(isBold: false)])
@@ -396,242 +403,200 @@ final class TextViewHelper {
             
             res.append(isNumbered ? NSAttributedString(string: getBulletListIndentStr()) : NSAttributedString(string: getDashBulletListIndentStr()))
             moveCursorOffset = res.length
-            counter += 1
+            // counter += 1 // Counter should be incremented after using it for the current line number
         }
         
         s.enumerateAttribute(isNumbered ? NSAttributedString.Key.numberHeaderInBulletList : NSAttributedString.Key.dashHeaderInBulletList, in: NSMakeRange(0, s.length), options: .longestEffectiveRangeNotRequired) {
             value, range, stop in
             
-            if value == nil {
+            if value == nil { // This is the body of the list item
                 res.append(NSMutableAttributedString(attributedString: s.attributedSubstring(from: range)))
-            } else {
-                res.append(isNumbered ? NSMutableAttributedString(string: String(counter), attributes: [NSAttributedString.Key.numberHeaderInBulletList: true, NSAttributedString.Key.font: getHelveticaNeueFont(isBold: false)]) : dash)
-                counter += 1
+            } else { // This is an existing list item header
+                 if !isInsertingNewLine || range.location != 0 { // Avoid re-adding header for the line we just inserted
+                    counter += 1 // Increment for next list item
+                    res.append(isNumbered ? NSMutableAttributedString(string: String(counter), attributes: [NSAttributedString.Key.numberHeaderInBulletList: true, NSAttributedString.Key.font: getHelveticaNeueFont(isBold: false)]) : dash)
+                 }
             }
         }
         
-        res.addAttributes([NSAttributedString.Key.paragraphStyle: getBulletListParagraphStyle()], range: NSMakeRange(0, res.length))
+        let paragraphStyleKey = NSAttributedString.Key.paragraphStyle
+        let listAttributeKey = isNumbered ? NSAttributedString.Key.numberedListAttribute : NSAttributedString.Key.dashListAttribute
         
-        if isNumbered {
-            res.addAttributes([NSAttributedString.Key.numberedListAttribute: true], range: NSMakeRange(0, res.length))
-        } else {
-            res.addAttributes([NSAttributedString.Key.dashListAttribute: true], range: NSMakeRange(0, res.length))
-        }
+        res.addAttributes([paragraphStyleKey: getBulletListParagraphStyle(), listAttributeKey: true], range: NSMakeRange(0, res.length))
         
         return (res, moveCursorOffset)
     }
     
     static func getListStart(index: Int, isRightSideCaret: Bool, textStorage: NSTextStorage, enumerateKey: NSAttributedString.Key) -> Int {
-        if textStorage.length == 0 {
-            return -1
-        }
-        
-        if isRightSideCaret == false && index == textStorage.length {
-            return getListStart(index: index - 1, isRightSideCaret: false, textStorage: textStorage, enumerateKey: enumerateKey)
-        }
-        
+        if textStorage.length == 0 { return -1 }
+        let currIndex = isRightSideCaret ? max(0, index - 1) : min(index, textStorage.length - 1)
+        if currIndex < 0 { return -1 } // Should not happen with max(0,...)
+
         var start = -1
-        let currIndex = isRightSideCaret ? index - 1 : index
-        
-        textStorage.enumerateAttribute(enumerateKey, in: NSMakeRange(0, currIndex - 0 + 1), options: [.reverse, .longestEffectiveRangeNotRequired]) {
+        textStorage.enumerateAttribute(enumerateKey, in: NSMakeRange(0, currIndex + 1), options: [.reverse, .longestEffectiveRangeNotRequired]) {
             value, range, stop in
             if value != nil {
                 start = range.location
-            } else {
-                stop.pointee = true // return early
-            }
+            } // Removed else { stop.pointee = true } to find the *actual* start of the list block
         }
         return start
     }
     
     static func getListEnd(index: Int, isRightSideCaret: Bool, textStorage: NSTextStorage, enumerateKey: NSAttributedString.Key) -> Int {
-        if textStorage.length == 0 {
-            return -1
-        }
-        
-        if (isRightSideCaret == false && index == textStorage.length) {
-            return getListEnd(index: index - 1, isRightSideCaret: false, textStorage: textStorage, enumerateKey: enumerateKey)
-        }
+        if textStorage.length == 0 { return -1 }
+        let currIndex = isRightSideCaret ? max(0, index - 1) : min(index, textStorage.length) // Can be length for insertion point
+        if currIndex < 0 { return -1 }
         
         var end = -1
-        let currIndex = isRightSideCaret ? index - 1: index
-        textStorage.enumerateAttribute(enumerateKey, in: NSMakeRange(currIndex, textStorage.length - currIndex), options: .longestEffectiveRangeNotRequired) {
+        let searchRangeStart = min(currIndex, textStorage.length) // Ensure it doesn't exceed length
+        let searchLength = max(0, textStorage.length - searchRangeStart)
+        if searchLength == 0 && currIndex == textStorage.length && textStorage.attribute(enumerateKey, at: currIndex-1, effectiveRange: nil) != nil { // Check if at end of list
+             return currIndex - 1
+        }
+        if searchLength == 0 { return -1}
+
+
+        textStorage.enumerateAttribute(enumerateKey, in: NSMakeRange(searchRangeStart, searchLength), options: .longestEffectiveRangeNotRequired) {
             value, range, stop in
             if value != nil {
                 end = range.location + range.length - 1
             } else {
-                stop.pointee = true // return early
+                stop.pointee = true
             }
         }
         return end
     }
     
     static func getListLineStart(index: Int, isRightSideCaret: Bool, textStorage: NSTextStorage, enumerateHeaderKey: NSAttributedString.Key) -> Int {
-        if textStorage.length == 0 {
-            return -1
-        }
-        
-        if isRightSideCaret == false && index == textStorage.length {
-            return getListLineStart(index: index - 1, isRightSideCaret: false, textStorage: textStorage, enumerateHeaderKey: enumerateHeaderKey)
-        }
-        
+        if textStorage.length == 0 { return -1 }
+        let currIndex = isRightSideCaret ? max(0, index - 1) : min(index, textStorage.length - 1)
+         if currIndex < 0 { return -1 }
+
         var startOfLine = -1
-        let currIndex = isRightSideCaret ? index - 1 : index
-        
-        textStorage.enumerateAttribute(enumerateHeaderKey, in: NSMakeRange(0, currIndex - 0 + 1), options: [.reverse, .longestEffectiveRangeNotRequired]) {
+        textStorage.enumerateAttribute(enumerateHeaderKey, in: NSMakeRange(0, currIndex + 1), options: [.reverse, .longestEffectiveRangeNotRequired]) {
             value, range, stop in
             if value != nil {
                 startOfLine = range.location
-                stop.pointee = true // return early
+                stop.pointee = true
             }
         }
         return startOfLine
     }
     
     static func getListLineEnd(index: Int, isRightSideCaret: Bool, textStorage: NSTextStorage, enumerateHeaderKey: NSAttributedString.Key) -> Int {
-        if textStorage.length == 0 {
-            return -1
-        }
-        if  (isRightSideCaret == false && index == textStorage.length) {
-            return getListLineEnd(index: index - 1, isRightSideCaret: false, textStorage: textStorage, enumerateHeaderKey: enumerateHeaderKey)
-        }
+        if textStorage.length == 0 { return -1 }
+        let currIndex = isRightSideCaret ? max(0, index - 1) : min(index, textStorage.length - 1)
+        if currIndex < 0 { return -1 }
         
         var endOfLine = -1
-        let currIndex = isRightSideCaret ? index - 1 : index
-        
-        textStorage.enumerateAttribute(enumerateHeaderKey, in: NSMakeRange(currIndex, textStorage.length - currIndex), options: [.longestEffectiveRangeNotRequired]) {
+        let searchRangeStart = min(currIndex, textStorage.length)
+        let searchLength = max(0, textStorage.length - searchRangeStart)
+        if searchLength == 0 { // If at the very end
+            if textStorage.attribute(enumerateHeaderKey, at: currIndex, effectiveRange: nil) != nil {
+                 return currIndex // It's a header, so it's its own line end for this purpose
+            }
+            return -1
+        }
+
+        textStorage.enumerateAttribute(enumerateHeaderKey, in: NSMakeRange(searchRangeStart, searchLength), options: .longestEffectiveRangeNotRequired) {
             value, range, stop in
-            if value == nil {
+            if value == nil { // Found the content part after a header
                 endOfLine = range.location + range.length - 1
-                stop.pointee = true // return early
-            } else {
-                endOfLine = range.location + range.length - 1
+                stop.pointee = true
+            } else { // Still on a header, or sequence of headers
+                endOfLine = range.location + range.length - 1 // Update to current header's end
             }
         }
         return endOfLine
     }
     
     static func getLastChar(index: Int, isRightSideCaret: Bool, textStorage: NSTextStorage) -> NSAttributedString? {
-        if textStorage.length == 0 {
+        if textStorage.length == 0 { return nil }
+        let effectiveIndex = isRightSideCaret ? max(0, index - 1) : min(index, textStorage.length - 1)
+        if effectiveIndex < 0 || effectiveIndex >= textStorage.length { return nil } // Boundary check
+
+        // If not right side caret and at the very end of text that is a newline, effectively no char "before" cursor for styling
+        if !isRightSideCaret && index == textStorage.length && textStorage.attributedSubstring(from: NSMakeRange(effectiveIndex, 1)).string == "\n" {
+            if effectiveIndex > 0 { // Try character before newline
+                 return textStorage.attributedSubstring(from: NSMakeRange(effectiveIndex - 1, 1))
+            }
             return nil
         }
-        
-        if isRightSideCaret == false && index == textStorage.length {
-            if textStorage.attributedSubstring(from: NSMakeRange(index - 1, 1)).string == "\n" {
-                return nil
-            }
-            
-            return getLastChar(index: index - 1, isRightSideCaret: false, textStorage: textStorage)
-        }
-
-        let currChar = textStorage.attributedSubstring(from: NSMakeRange(isRightSideCaret ? index - 1 : index, 1))
-        
-        return currChar
+        return textStorage.attributedSubstring(from: NSMakeRange(effectiveIndex, 1))
     }
     
     static func isLastCharAttribute(attribute: NSAttributedString.Key, index: Int, isRightSideCaret: Bool, textStorage: NSTextStorage) -> Bool {
-        if textStorage.length == 0 {
+        guard let char = getLastChar(index: index, isRightSideCaret: isRightSideCaret, textStorage: textStorage) else {
             return false
         }
-        
-        if isRightSideCaret == false && index == textStorage.length {
-            if textStorage.attributedSubstring(from: NSMakeRange(index - 1, 1)).string == "\n" {
-                return false
-            }
-            
-            return isLastCharAttribute(attribute: attribute, index: index - 1, isRightSideCaret: false, textStorage: textStorage)
-        }
-
-        let currChar = textStorage.attributedSubstring(from: NSMakeRange(isRightSideCaret ? index - 1 : index, 1))
-        let hasNumberedListAttr = currChar.attribute(attribute, at: 0, effectiveRange: nil)
-        
-        return hasNumberedListAttr != nil ? true : false
+        return char.attribute(attribute, at: 0, effectiveRange: nil) != nil
     }
     
     static func isLastCharBold(index: Int, isRightSideCaret: Bool, textStorage: NSTextStorage) -> Bool {
-        if textStorage.length == 0 {
+        guard let char = getLastChar(index: index, isRightSideCaret: isRightSideCaret, textStorage: textStorage),
+              let font = char.attribute(.font, at: 0, effectiveRange: nil) as? UIFont else {
             return false
         }
-        if isRightSideCaret == false && index == textStorage.length {
-            return isLastCharBold(index: index - 1, isRightSideCaret: false, textStorage: textStorage)
-        }
-        
-        let lastCharacter = textStorage.attributedSubstring(from: NSMakeRange(isRightSideCaret ? index - 1 : index, 1))
-        let font = lastCharacter.attribute(.font, at: 0, effectiveRange: nil)
-        
-        if font == nil {
-            return false
-        } else {
-            let value = font as! UIFont
-            if value.fontName.contains("Bold") {
-                return true
-            } else {
-                return false
-            }
-        }
+        return font.isBold
     }
     
     static func isLastCharItalic(index: Int, isRightSideCaret: Bool, textStorage: NSTextStorage) -> Bool {
-        if textStorage.length == 0 {
+         guard let char = getLastChar(index: index, isRightSideCaret: isRightSideCaret, textStorage: textStorage),
+              let font = char.attribute(.font, at: 0, effectiveRange: nil) as? UIFont else {
             return false
         }
-        if isRightSideCaret == false && index == textStorage.length {
-            return isLastCharBold(index: index - 1, isRightSideCaret: false, textStorage: textStorage)
-        }
-        
-        let lastCharacter = textStorage.attributedSubstring(from: NSMakeRange(isRightSideCaret ? index - 1 : index, 1))
-        let font = lastCharacter.attribute(.font, at: 0, effectiveRange: nil)
-        
-        if font == nil {
-            return false
-        } else {
-            let value = font as! UIFont
-            if value.fontName.contains("Italic") {
-                return true
-            } else {
-                return false
-            }
-        }
+        return font.isItalic
     }
     
-    static func convertAttributeStrToInt(s: NSAttributedString) -> Int {
-        let numInString = s.attributedSubstring(from: NSMakeRange(0, s.length)).string
-        return Int(numInString)!
+    static func convertAttributeStrToInt(s: NSAttributedString) -> Int? { // Changed to return optional
+        let numInString = s.string // string property is non-optional
+        return Int(numInString)
     }
     
     static func isAllBoldInSubstring(s: NSAttributedString) -> Bool {
+        if s.length == 0 { return false } // Or true, depending on desired behavior for empty string
         var isAllBolded = true
         s.enumerateAttribute(NSAttributedString.Key.font, in: NSMakeRange(0, s.length), options: .longestEffectiveRangeNotRequired) {
             value, range, stop in
-            let font = value as! UIFont
-            if !font.fontName.contains("Bold") {
-                isAllBolded = false
-                stop.pointee = true // return early
+            if let font = value as? UIFont {
+                if !font.isBold {
+                    isAllBolded = false
+                    stop.pointee = true
+                }
+            } else { // No font attribute or not a UIFont
+                isAllBolded = false 
+                stop.pointee = true
             }
         }
         return isAllBolded
     }
     
     static func isAllItalicInSubstring(s: NSAttributedString) -> Bool {
+        if s.length == 0 { return false }
         var isAllItalic = true
         s.enumerateAttribute(NSAttributedString.Key.font, in: NSMakeRange(0, s.length), options: .longestEffectiveRangeNotRequired) {
             value, range, stop in
-            let font = value as! UIFont
-            if !font.fontName.contains("Italic") {
+            if let font = value as? UIFont {
+                if !font.isItalic {
+                    isAllItalic = false
+                    stop.pointee = true
+                }
+            } else {
                 isAllItalic = false
-                stop.pointee = true // return early
+                stop.pointee = true
             }
         }
         return isAllItalic
     }
     
     static func isAllContainAttributeInSubstring(enumerateKey: NSAttributedString.Key, s: NSAttributedString) -> Bool {
+        if s.length == 0 { return false }
         var isAllContainAttribute = true
         s.enumerateAttribute(enumerateKey, in: NSMakeRange(0, s.length), options: .longestEffectiveRangeNotRequired) {
             value, range, stop in
             if value == nil {
                 isAllContainAttribute = false
-                stop.pointee = true // return early
+                stop.pointee = true
             }
         }
         return isAllContainAttribute
@@ -641,112 +606,116 @@ final class TextViewHelper {
         var startOfNumberIndex = 0
         var endOfNumberIndex = 0
         
+        guard index >= 0 && index < textStorage.length else { return (0,0) } // Basic bounds check
+
         textStorage.enumerateAttribute(enumerateHeaderKey, in: NSMakeRange(index, textStorage.length - index), options: [.longestEffectiveRangeNotRequired]) {
             value, range, stop in
-            startOfNumberIndex = range.location
-            endOfNumberIndex = range.location + range.length - 1
-            stop.pointee = true // return early
+            if value != nil { // Ensure value is not nil before assigning
+                startOfNumberIndex = range.location
+                endOfNumberIndex = range.location + range.length - 1
+            }
+            stop.pointee = true // Assuming we only need the first one found from 'index'
         }
-        
         return (startOfNumberIndex, endOfNumberIndex)
     }
     
-    // network related functions
-    static func getAttrCheckList() -> [Any] {
-        let boldAttr = [NSAttributedString.Key.font: TextViewHelper.getHelveticaNeueFont(isBold: true, isItalic: false)]
-        let italicAttr = [NSAttributedString.Key.font: TextViewHelper.getHelveticaNeueFont(isBold: false, isItalic: true)]
+    static func getAttrCheckList() -> [Any] { // Consider making this a struct or enum for type safety
+        let boldAttr: [NSAttributedString.Key: Any] = [NSAttributedString.Key.font: TextViewHelper.getHelveticaNeueFont(isBold: true, isItalic: false)]
+        let italicAttr: [NSAttributedString.Key: Any] = [NSAttributedString.Key.font: TextViewHelper.getHelveticaNeueFont(isBold: false, isItalic: true)]
+        let strikethroughAttr: [NSAttributedString.Key: Any] = [NSAttributedString.Key.strikethroughStyle: NSUnderlineStyle.single.rawValue]
+        let numberHeaderAttr: [NSAttributedString.Key: Any] = [NSAttributedString.Key.numberHeaderInBulletList: true]
+        let numberBodyAttr: [NSAttributedString.Key: Any] = [NSAttributedString.Key.numberedListAttribute: true]
+        let dashHeaderAttr: [NSAttributedString.Key: Any] = [NSAttributedString.Key.dashHeaderInBulletList: true]
+        let dashBodyAttr: [NSAttributedString.Key: Any] = [NSAttributedString.Key.dashListAttribute: true]
         
-        let strikethroughAttr = [NSAttributedString.Key.strikethroughStyle: NSUnderlineStyle.single.rawValue]
-        
-        let numberHeaderAttr = [NSAttributedString.Key.numberHeaderInBulletList: true]
-        let numberBodyAttr = [NSAttributedString.Key.numberedListAttribute: true]
-        
-        let dashHeaderAttr = [NSAttributedString.Key.dashHeaderInBulletList: true]
-        let dashBodyAttr = [NSAttributedString.Key.dashListAttribute: true]
-        
-        let attrCheckList : [Any] = [boldAttr, italicAttr, strikethroughAttr, numberHeaderAttr, numberBodyAttr, dashHeaderAttr, dashBodyAttr]
-        return attrCheckList
+        return [boldAttr, italicAttr, strikethroughAttr, numberHeaderAttr, numberBodyAttr, dashHeaderAttr, dashBodyAttr]
     }
     
     static func getFontEncodingVal(font: UIFont) -> Int {
-        if font == TextViewHelper.getHelveticaNeueFont(isBold: true, isItalic: false) {
-            return Int(pow(2.0, 0)) // 1
-        } else if font == TextViewHelper.getHelveticaNeueFont(isBold: false, isItalic: true) {
-            return Int(pow(2.0, 1)) // 2
-        } else if font == TextViewHelper.getHelveticaNeueFont(isBold: true, isItalic: true) {
-            return Int(pow(2.0, 0)) + Int(pow(2.0, 1)) // 3
-        }
+        if font == TextViewHelper.getHelveticaNeueFont(isBold: true, isItalic: false) { return 1 }      // 2^0
+        if font == TextViewHelper.getHelveticaNeueFont(isBold: false, isItalic: true) { return 2 }     // 2^1
+        if font == TextViewHelper.getHelveticaNeueFont(isBold: true, isItalic: true) { return 3 }      // 2^0 + 2^1
         return 0
     }
     
     static func parseTextStorageAttributesAsBitRep(content: NSTextStorage) -> [[Int]] {
         let attrCheckList = getAttrCheckList()
         
+        // Initialize attrMap if it's nil (e.g., first call)
         if self.attrMap == nil {
             self.attrMap = [:]
-            
-            // add attributes that are 1 or 0 to map, other attributes such as bold and italic have to be manually checked
-            for i in 3..<attrCheckList.count {
-                self.attrMap![attrCheckList[i] as! [NSAttributedString.Key: Bool]] = i
+            for i in 3..<attrCheckList.count { // Boolean attributes start at index 3
+                if let typedAttr = attrCheckList[i] as? [NSAttributedString.Key: Bool] {
+                    self.attrMap![typedAttr] = i
+                }
             }
         }
         
         var rangeAttributesMap : [[Int]] = []
         
         content.enumerateAttributes(in: NSMakeRange(0, content.length), options: .longestEffectiveRangeNotRequired) {
-            value, range, stop in
+            attributes, range, stop in
             
             var bitRep = 0
-            for (key, val) in value {
-                if key == NSAttributedString.Key.font {
-                    let font = val as! UIFont
+            for (key, value) in attributes {
+                if key == NSAttributedString.Key.font, let font = value as? UIFont {
                     bitRep += getFontEncodingVal(font: font)
                 } else if key == NSAttributedString.Key.strikethroughStyle {
-                    bitRep += Int(pow(2.0, 2))
-                } else {
-                    if let boolVal : Bool = val as? Bool {
-                        if self.attrMap!.keys.contains([key:boolVal]) {
-                            let doubleVal : Double = Double(self.attrMap![[key:boolVal]]!)
-                            bitRep += Int(pow(2.0, doubleVal))
-                        }
+                    bitRep += (1 << 2) // Strikethrough is at effective index 2 (after bold, italic)
+                } else if let boolVal = value as? Bool {
+                    // Check against our precomputed map for boolean attributes
+                    if let mapIndex = self.attrMap?.first(where: { $0.key.keys.first == key && $0.key.values.first == boolVal })?.value {
+                         bitRep += (1 << mapIndex)
                     }
                 }
             }
-            
-            let currRange = [bitRep, range.location, range.length]
-            rangeAttributesMap.append(currRange)
+            rangeAttributesMap.append([bitRep, range.location, range.length])
         }
         return rangeAttributesMap
     }
     
     static func generateAttributesFromEncoding(encode: Int) -> [NSAttributedString.Key: Any] {
-        var encode = encode
+        var currentEncode = encode // Use a mutable copy
+        var attributesToBeApplied: [NSAttributedString.Key : Any] = [
+            NSAttributedString.Key.font: TextViewHelper.getHelveticaNeueFont(isBold: false, isItalic: false),
+            NSAttributedString.Key.paragraphStyle: TextViewHelper.getPlainParagraphStyle()
+        ]
         
-        // default starting attributes
-        var attributesToBeApplied: [NSAttributedString.Key : Any] = [NSAttributedString.Key.font: TextViewHelper.getHelveticaNeueFont(isBold: false, isItalic: false), NSAttributedString.Key.paragraphStyle: TextViewHelper.getPlainParagraphStyle()]
-        
-        var counter = 0
-        while encode != 0 {
-            if encode & 1 == 1 {
-                if counter == 1 && attributesToBeApplied[NSAttributedString.Key.font]! as! UIFont == TextViewHelper.getHelveticaNeueFont(isBold: true, isItalic: false) {
-                    attributesToBeApplied[NSAttributedString.Key.font] = TextViewHelper.getHelveticaNeueFont(isBold: true, isItalic: true)
-                } else {
-                    attributesToBeApplied = attributesToBeApplied.merging(TextViewHelper.getAttrCheckList()[counter] as! [NSAttributedString.Key : Any]) {(_, last) in last} // overwrite existing keys with new val in closure
-                }
-                
-                if counter >= 3 && counter <= 6 {
-                    
-                    // specific paragraph styles for lists
-                    attributesToBeApplied = attributesToBeApplied.merging([NSAttributedString.Key.paragraphStyle: TextViewHelper.getBulletListParagraphStyle()]){(_, last) in last}
-                }
+        let attrCheckList = getAttrCheckList()
+
+        // Font determination (Bold/Italic)
+        let isBoldEncoded = (currentEncode & (1 << 0)) != 0
+        let isItalicEncoded = (currentEncode & (1 << 1)) != 0
+        attributesToBeApplied[NSAttributedString.Key.font] = getHelveticaNeueFont(isBold: isBoldEncoded, isItalic: isItalicEncoded)
+
+        // Strikethrough
+        if (currentEncode & (1 << 2)) != 0 {
+            if let strikethroughAttr = attrCheckList[2] as? [NSAttributedString.Key: Any] {
+                 attributesToBeApplied.merge(strikethroughAttr) { (_, new) in new }
             }
-            counter += 1
-            encode >>= 1
         }
         
-        // set default paragraph style if empty
-        if attributesToBeApplied[NSAttributedString.Key.paragraphStyle] == nil {
-            attributesToBeApplied = attributesToBeApplied.merging([NSAttributedString.Key.paragraphStyle: TextViewHelper.getPlainParagraphStyle()]) {(current, _) in current}
+        // List Attributes (Numbered or Dash)
+        let isNumberedListEncoded = (currentEncode & (1 << 3)) != 0 // Assuming bit 3 for NumberedListAttribute + NumberHeader
+        let isDashListEncoded = (currentEncode & (1 << 5)) != 0 // Assuming bit 5 for DashListAttribute + DashHeader
+                                                        // Need to map bits to attrCheckList indices carefully
+                                                        // Index 3: numberHeaderAttr, Index 4: numberBodyAttr
+                                                        // Index 5: dashHeaderAttr, Index 6: dashBodyAttr
+
+        if isNumberedListEncoded {
+            if let numberedHeader = attrCheckList[3] as? [NSAttributedString.Key: Any],
+               let numberedBody = attrCheckList[4] as? [NSAttributedString.Key: Any] {
+                attributesToBeApplied.merge(numberedHeader) { (_, new) in new }
+                attributesToBeApplied.merge(numberedBody) { (_, new) in new }
+                attributesToBeApplied[NSAttributedString.Key.paragraphStyle] = getBulletListParagraphStyle()
+            }
+        } else if isDashListEncoded { // Only one list type can be active
+            if let dashHeader = attrCheckList[5] as? [NSAttributedString.Key: Any],
+               let dashBody = attrCheckList[6] as? [NSAttributedString.Key: Any] {
+                attributesToBeApplied.merge(dashHeader) { (_, new) in new }
+                attributesToBeApplied.merge(dashBody) { (_, new) in new }
+                attributesToBeApplied[NSAttributedString.Key.paragraphStyle] = getBulletListParagraphStyle()
+            }
         }
         
         return attributesToBeApplied

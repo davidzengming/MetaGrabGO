@@ -16,14 +16,14 @@ struct CommentView : View {
     @State private var rotation = 0.0
     
     private var ancestorThreadId: Int
-    private let formatter = RelativeDateTimeFormatter()
+    // private let formatter = RelativeDateTimeFormatter() // Not used
     private var width: CGFloat
     private var height: CGFloat
     private var leadPadding: CGFloat
     private let level: Int
     private let leadLineWidth: CGFloat = 4
     private let verticalPadding: CGFloat = 10
-    private let outerPadding : CGFloat = 0
+    // private let outerPadding : CGFloat = 0 // Not used
     
     private var turnBottomPopup: (Bool) -> Void
     private var toggleBottomBarState: (BottomBarState) -> Void
@@ -47,11 +47,12 @@ struct CommentView : View {
         self.togglePickedUser = togglePickedUser
         self.togglePickedCommentId = togglePickedCommentId
         self.toggleDidBecomeFirstResponder = toggleDidBecomeFirstResponder
-        //                print("comment view was created: ", self.commentDataStore.comment.id)
     }
     
     private func onClickUser() {
-        if self.commentDataStore.author.id == keychainService.getUserId() {
+        // Assuming keychainService.getUserId() always returns a valid Int or handles its own errors.
+        // If getUserId() can fail or return nil, that needs to be handled here or in KeyChainService.
+        if let currentUserId = keychainService.getUserId(), self.commentDataStore.author.id == currentUserId {
             print("Cannot report self.")
             return
         }
@@ -60,32 +61,14 @@ struct CommentView : View {
         self.toggleBottomBarState(.blockUser)
         self.turnBottomPopup(true)
     }
-    
-    //    func transformVotesString(points: Int) -> String {
-    //        let isNegative = false
-    //        let numPoints = points
-    //
-    //        var concatVotesStr = ""
-    //        if numPoints > 1000000 {
-    //            concatVotesStr = String((Double(numPoints) / 1000000 * 10).rounded() / 10)
-    //            concatVotesStr += " M"
-    //        } else if numPoints > 1000 {
-    //            concatVotesStr = String((Double(numPoints) / 1000 * 10).rounded() / 10)
-    //            concatVotesStr += " K"
-    //        } else {
-    //            concatVotesStr += String(numPoints)
-    //        }
-    //
-    //        return ((isNegative ? "-" : "" ) + concatVotesStr)
-    //    }
-    //
+        
     private func onClickUpvoteButton() {
-        if self.commentDataStore.vote != nil {
-            if self.commentDataStore.vote!.direction == 1 {
+        if let vote = self.commentDataStore.vote {
+            if vote.direction == 1 {
                 self.commentDataStore.deleteVote()
-            } else if self.commentDataStore.vote!.direction == 0 {
+            } else if vote.direction == 0 {
                 self.commentDataStore.upvoteByExistingVoteId()
-            } else {
+            } else { // direction == -1
                 self.commentDataStore.switchUpvote()
             }
         } else {
@@ -94,12 +77,12 @@ struct CommentView : View {
     }
     
     private func onClickDownvoteButton() {
-        if self.commentDataStore.vote != nil {
-            if self.commentDataStore.vote!.direction == -1 {
+        if let vote = self.commentDataStore.vote {
+            if vote.direction == -1 {
                 self.commentDataStore.deleteVote()
-            } else if self.commentDataStore.vote!.direction == 0 {
+            } else if vote.direction == 0 {
                 self.commentDataStore.downvoteByExistingVoteId()
-            } else {
+            } else { // direction == 1
                 self.commentDataStore.switchDownvote()
             }
         } else {
@@ -120,20 +103,22 @@ struct CommentView : View {
                             RoundedRectangle(cornerRadius: 25, style: .continuous)
                                 .fill(appWideAssets.leadingLineColors[self.level % appWideAssets.leadingLineColors.count])
                                 .frame(width: self.leadLineWidth, height: self.commentDataStore.desiredHeight + (self.isEditable ? 20 : 0)
-                                    + self.height * 0.04 + 10
-                                    + 20 + 10 + 5)
+                                    + self.height * 0.04 + 10 // Base height for header (avatar + text)
+                                    + 20 // Height for action buttons (Hide, Report, etc.)
+                                    + 10 // Padding around FancyPantsEditorView
+                                    + 5) // Bottom padding
                                 .padding(.trailing, 10)
                         }
                         
                         VStack(alignment: .leading, spacing: 0) {
-                            VStack(alignment: .trailing, spacing: 0) {
-                                VStack(alignment: .trailing, spacing: 0) {
+                            VStack(alignment: .trailing, spacing: 0) { // This VStack seems redundant
+                                VStack(alignment: .trailing, spacing: 0) { // This VStack also seems redundant
                                     HStack(spacing: 0) {
                                         HStack(spacing: avatarPadding) {
                                             VStack(spacing: 0) {
-                                                if self.commentDataStore.authorProfileImageLoader != nil {
-                                                    if self.commentDataStore.authorProfileImageLoader!.downloadedImage != nil {
-                                                        Image(uiImage: self.commentDataStore.authorProfileImageLoader!.downloadedImage!)
+                                                if let loader = self.commentDataStore.authorProfileImageLoader {
+                                                    if let image = loader.downloadedImage {
+                                                        Image(uiImage: image)
                                                             .resizable()
                                                             .aspectRatio(contentMode: .fill)
                                                             .frame(width: avatarWidth, height: avatarWidth)
@@ -143,22 +128,15 @@ struct CommentView : View {
                                                             .fill(Color(.systemGray5))
                                                             .frame(width: avatarWidth, height: avatarWidth)
                                                             .onAppear() {
-                                                                if self.commentDataStore.authorProfileImageLoader != nil {
-                                                                    self.commentDataStore.authorProfileImageLoader!.load()
-                                                                }
-                                                        }
+                                                                loader.load()
+                                                            }
                                                     }
                                                 } else {
                                                     Image(systemName: "person.circle.fill")
                                                         .resizable()
                                                         .aspectRatio(contentMode: .fit)
                                                         .foregroundColor(Color.orange)
-                                                        .onAppear() {
-                                                            if self.commentDataStore.authorProfileImageLoader != nil {
-                                                                self.commentDataStore.authorProfileImageLoader!.load()
-                                                            }
-                                                            
-                                                    }
+                                                        // .onAppear part for loader was here, but loader is nil
                                                 }
                                             }
                                             .animation(.easeIn)
@@ -177,7 +155,7 @@ struct CommentView : View {
                                                     Spacer()
                                                 }
                                                 
-                                                Text(self.commentDataStore.relativeDateString!)
+                                                Text(self.commentDataStore.relativeDateString ?? "some time ago") // Provide default
                                                     .font(.subheadline)
                                                     .foregroundColor(Color(.secondaryLabel))
                                             }
@@ -188,29 +166,29 @@ struct CommentView : View {
                                                 Button(action: {
                                                     self.onClickUpvoteButton()
                                                 }) {
-                                                    Image(":thumbs_up:")
+                                                    // Assuming ":thumbs_up:" image exists and is not nil in appWideAssets
+                                                    Image(uiImage: appWideAssets.emojis[0]??. UIImage(systemName: "hand.thumbsup.fill") ?? UIImage())
                                                         .resizable()
                                                         .frame(width: self.width * 0.025, height: self.width * 0.025)
                                                         .padding(5)
-                                                        .background(self.commentDataStore.vote != nil && self.commentDataStore.vote!.direction == 1 ? Color(UIColor(named: "emojiPressedBackgroundColor")!) : Color(UIColor(named: "emojiUnpressedBackgroundColor")!))
-                                                        
+                                                        .background(self.commentDataStore.vote?.direction == 1 ? Color(UIColor(named: "emojiPressedBackgroundColor") ?? .blue) : Color(UIColor(named: "emojiUnpressedBackgroundColor") ?? .gray))
                                                         .cornerRadius(5)
                                                 }
                                                 .buttonStyle(PlainButtonStyle())
                                                 
                                                 Text(String(self.commentDataStore.comment.upvotes - self.commentDataStore.comment.downvotes))
                                                     .font(.body)
-                                                    .frame(width: 20)
+                                                    .frame(width: 20) // Consider dynamic width or ensure this is enough
                                                 
                                                 Button(action: {
                                                     self.onClickDownvoteButton()
                                                 }) {
-                                                    Image(":thumbs_down:")
+                                                    // Assuming ":thumbs_down:" image exists
+                                                    Image(uiImage: appWideAssets.emojis[1]??. UIImage(systemName: "hand.thumbsdown.fill") ?? UIImage())
                                                         .resizable()
                                                         .frame(width: self.width * 0.025, height: self.width * 0.025)
                                                         .padding(5)
-                                                        
-                                                        .background(self.commentDataStore.vote != nil && self.commentDataStore.vote!.direction == -1 ? Color(UIColor(named: "emojiPressedBackgroundColor")!) : Color(UIColor(named: "emojiUnpressedBackgroundColor")!))
+                                                        .background(self.commentDataStore.vote?.direction == -1 ? Color(UIColor(named: "emojiPressedBackgroundColor") ?? .blue) : Color(UIColor(named: "emojiUnpressedBackgroundColor") ?? .gray))
                                                         .cornerRadius(5)
                                                 }
                                                 .buttonStyle(PlainButtonStyle())
@@ -222,12 +200,14 @@ struct CommentView : View {
                                     }
                                     .padding(.vertical, 5)
                                     
-                                    Button(action: {self.togglePickedCommentId(self.commentDataStore, self.width - self.leadPadding - 10 - self.leadLineWidth - 20 - self.avatarWidth - self.avatarPadding)
-                                        self.toggleDidBecomeFirstResponder()}) {
-                                            FancyPantsEditorView(existedTextStorage: self.$commentDataStore.textStorage, desiredHeight: self.$commentDataStore.desiredHeight, newTextStorage: .constant(NSTextStorage(string: "")), isEditable: self.$isEditable, isFirstResponder: .constant(false), didBecomeFirstResponder: .constant(false), showFancyPantsEditorBar: .constant(false), isNewContent: false, isThread: false, isOmniBar: false, width: self.width, height: self.height)
-                                                .frame(width: self.width - self.leadPadding - (self.level > 0 ? self.leadLineWidth + 10: 0) - self.avatarWidth - self.avatarPadding, height: self.commentDataStore.desiredHeight + (self.isEditable ? 20 : 0), alignment: .leading)
-                                                .padding(.top, 10)
-                                                .padding(.bottom, 5)
+                                    Button(action: {
+                                        self.togglePickedCommentId(self.commentDataStore, self.width - self.leadPadding - 10 - self.leadLineWidth - 20 - self.avatarWidth - self.avatarPadding)
+                                        self.toggleDidBecomeFirstResponder()
+                                    }) {
+                                        FancyPantsEditorView(existedTextStorage: self.$commentDataStore.textStorage, desiredHeight: self.$commentDataStore.desiredHeight, newTextStorage: .constant(NSTextStorage(string: "")), isEditable: self.$isEditable, isFirstResponder: .constant(false), didBecomeFirstResponder: .constant(false), showFancyPantsEditorBar: .constant(false), isNewContent: false, isThread: false, isOmniBar: false, width: self.width, height: self.height) // Ensure width/height here are appropriate
+                                            .frame(width: self.width - self.leadPadding - (self.level > 0 ? self.leadLineWidth + 10: 0) - self.avatarWidth - self.avatarPadding, height: self.commentDataStore.desiredHeight + (self.isEditable ? 20 : 0), alignment: .leading)
+                                            .padding(.top, 10)
+                                            .padding(.bottom, 5)
                                     }
                                     
                                     HStack {
@@ -253,7 +233,7 @@ struct CommentView : View {
                                         
                                         HStack {
                                             Button(action: {
-                                                self.togglePickedCommentId(self.commentDataStore, self.width - self.leadPadding - 10 - self.leadLineWidth - 20)
+                                                self.togglePickedCommentId(self.commentDataStore, self.width - self.leadPadding - 10 - self.leadLineWidth - 20) // Ensure width passed is correct
                                                 self.toggleBottomBarState(.reportThread)
                                                 self.turnBottomPopup(true)
                                             }) {
@@ -300,7 +280,9 @@ struct CommentView : View {
                                     .frame(width: self.width - self.leadPadding - (self.level > 0 ? self.leadLineWidth + 10: 0) - self.avatarWidth - self.avatarPadding, height: 20)
                                 }
                             }
-                            .frame(width: self.width - self.leadPadding - (self.level > 0 ? self.leadLineWidth + 10: 0), height: self.height * 0.04 + self.commentDataStore.desiredHeight + (self.isEditable ? 20 : 0) + 10 + 20 + 10 + 5, alignment: .leading)
+                            .frame(width: self.width - self.leadPadding - (self.level > 0 ? self.leadLineWidth + 10: 0),
+                                   height: self.height * 0.04 + self.commentDataStore.desiredHeight + (self.isEditable ? 20 : 0) + 10 + 20 + 10 + 5, // Adjusted height calculation
+                                   alignment: .leading)
                         }
                         .padding(.vertical, self.verticalPadding)
                     }
@@ -313,9 +295,9 @@ struct CommentView : View {
                 if self.commentDataStore.childCommentList.count < self.commentDataStore.comment.numChilds {
                     if self.commentDataStore.isLoadingNextPage == true {
                         ActivityIndicator()
-                            .frame(width: self.width * 0.1, height: self.height * 0.1)
+                            .frame(width: self.width * 0.1, height: self.height * 0.1) // Ensure height is appropriate
                             .modifier(CenterModifier())
-                            .foregroundColor(appWideAssets.colors["darkButNotBlack"]!)
+                            .foregroundColor(appWideAssets.colors["darkButNotBlack"] ?? .gray) // Provide default color
                     } else {
                         HStack {
                             Spacer()
@@ -328,7 +310,15 @@ struct CommentView : View {
                 
                 if self.commentDataStore.childCommentList.count > 0 {
                     ForEach(self.commentDataStore.childCommentList, id: \.self) { commentId in
-                        CommentView(commentDataStore: self.commentDataStore.childComments[commentId]!, ancestorThreadId: self.ancestorThreadId, width: self.width, height: self.height, leadPadding: self.leadPadding + 20, level: self.level + 1, turnBottomPopup: { state in self.turnBottomPopup(state) }, toggleBottomBarState: { state in self.toggleBottomBarState(state) }, togglePickedUser: { user in self.togglePickedUser(user) }, togglePickedCommentId: { (commentId, futureContainerWidth) in self.togglePickedCommentId(commentId, futureContainerWidth) }, toggleDidBecomeFirstResponder: self.toggleDidBecomeFirstResponder)
+                        // Safely unwrap child comment from dictionary
+                        if let childCommentDataStore = self.commentDataStore.childComments[commentId] {
+                            CommentView(commentDataStore: childCommentDataStore, ancestorThreadId: self.ancestorThreadId, width: self.width, height: self.height, leadPadding: self.leadPadding + 20, level: self.level + 1, turnBottomPopup: { state in self.turnBottomPopup(state) }, toggleBottomBarState: { state in self.toggleBottomBarState(state) }, togglePickedUser: { user in self.togglePickedUser(user) }, togglePickedCommentId: { (commentId, futureContainerWidth) in self.togglePickedCommentId(commentId, futureContainerWidth) }, toggleDidBecomeFirstResponder: self.toggleDidBecomeFirstResponder)
+                        } else {
+                             // Placeholder or error view if child comment is unexpectedly missing
+                            Text("Error loading comment...")
+                                .foregroundColor(.red)
+                                .padding()
+                        }
                     }
                 }
             }

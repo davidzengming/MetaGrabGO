@@ -346,7 +346,10 @@ struct TextView: UIViewRepresentable {
             
             let hasText = textView.textStorage.length > 0
             if self.parent.hasText != hasText {
-                self.parent.hasText = hasText
+                // Safely update the parent's state variable
+                DispatchQueue.main.async {
+                    self.parent.hasText = hasText
+                }
             }
             
             updateTextViewHeight(textView: textView)

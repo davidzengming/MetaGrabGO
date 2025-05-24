@@ -25,68 +25,82 @@ struct EmojiPickerPopupView: View {
     }
     
     private func addEmoji(emojiId: Int) {
+        guard let threadDataStore = self.forumDataStore.threadDataStores[self.pickedThreadId] else {
+            // If the threadDataStore for pickedThreadId doesn't exist, we can't proceed.
+            print("Error: ThreadDataStore not found for pickedThreadId: \(self.pickedThreadId)")
+            self.dismissView()
+            return
+        }
+
         switch emojiId {
-        // Upvote
-        case 0:
-            if self.forumDataStore.threadDataStores[self.pickedThreadId]!.vote != nil {
-                switch self.forumDataStore.threadDataStores[self.pickedThreadId]!.vote!.direction {
+        case 0: // Upvote
+            if let vote = threadDataStore.vote {
+                switch vote.direction {
                 case 1:
-                    break
+                    break // Already upvoted
                 case 0:
-                    self.forumDataStore.threadDataStores[self.pickedThreadId]!.upvoteByExistingVoteId()
-                    break
+                    threadDataStore.upvoteByExistingVoteId()
                 case -1:
-                    self.forumDataStore.threadDataStores[self.pickedThreadId]!.switchUpvote()
-                    break
+                    threadDataStore.switchUpvote()
                 default:
-                    print("Vote direction is invalid.")
+                    print("Invalid vote direction.")
                 }
             } else {
-                self.forumDataStore.threadDataStores[self.pickedThreadId]!.addNewUpvote()
+                threadDataStore.addNewUpvote()
             }
-            
-            break
-        case 1:
-            if self.forumDataStore.threadDataStores[self.pickedThreadId]!.vote != nil {
-                switch self.forumDataStore.threadDataStores[self.pickedThreadId]!.vote!.direction {
+        case 1: // Downvote
+            if let vote = threadDataStore.vote {
+                switch vote.direction {
                 case -1:
-                    return
+                    break // Already downvoted
                 case 0:
-                    self.forumDataStore.threadDataStores[self.pickedThreadId]!.downvoteByExistingVoteId()
-                    break
+                    threadDataStore.downvoteByExistingVoteId()
                 case 1:
-                    self.forumDataStore.threadDataStores[self.pickedThreadId]!.switchDownvote()
-                    break
+                    threadDataStore.switchDownvote()
                 default:
-                    print("Vote direction is invalid.")
+                    print("Invalid vote direction.")
                 }
             } else {
-                self.forumDataStore.threadDataStores[self.pickedThreadId]!.addNewDownvote()
+                threadDataStore.addNewDownvote()
             }
-            break
-        default:
-            // already reacted
-            if self.forumDataStore.threadDataStores[self.pickedThreadId]!.emojis.didReactToEmoji[emojiId] != nil && self.forumDataStore.threadDataStores[self.pickedThreadId]!.emojis.didReactToEmoji[emojiId]! == true {
+        default: // Other emojis
+            if threadDataStore.emojis.didReactToEmoji[emojiId] == true { // Assuming true if key exists and is true
+                // Potentially remove, but current logic is to break if already reacted
                 break
             }
             
-            let rowCount = self.forumDataStore.threadDataStores[self.pickedThreadId]!.emojis.emojiArr.count
-            let colCount = self.forumDataStore.threadDataStores[self.pickedThreadId]!.emojis.emojiArr[rowCount - 1].count
+            let rowCount = threadDataStore.emojis.emojiArr.count
+            // Ensure emojiArr is not empty before accessing last element
+            guard !threadDataStore.emojis.emojiArr.isEmpty, let lastRow = threadDataStore.emojis.emojiArr.last else {
+                print("Error: Emoji array is empty.")
+                self.dismissView()
+                return
+            }
+            let colCount = lastRow.count
             
-            if rowCount == 2 && colCount >= 3 && self.forumDataStore.threadDataStores[self.pickedThreadId]!.emojis.emojiCount[emojiId] == nil {
-                let hasUpvote = self.forumDataStore.threadDataStores[self.pickedThreadId]!.emojis.emojiArr[0][0] == 0
-                let hasDownvote = self.forumDataStore.threadDataStores[self.pickedThreadId]!.emojis.emojiArr[0][0] == 1 || self.forumDataStore.threadDataStores[self.pickedThreadId]!.emojis.emojiArr[0][1] == 1
+            if rowCount == 2 && colCount >= 3 && threadDataStore.emojis.emojiCount[emojiId] == nil {
+                // Ensure emojiArr[0] exists before accessing
+                guard threadDataStore.emojis.emojiArr.indices.contains(0) else {
+                     print("Error: Emoji array first row is missing for count check.")
+                     self.dismissView()
+                     return
+                }
+                let firstRowInEmojiArr = threadDataStore.emojis.emojiArr[0]
+
+                let hasUpvote = firstRowInEmojiArr.indices.contains(0) && firstRowInEmojiArr[0] == 0
+                let hasDownvote = (firstRowInEmojiArr.indices.contains(0) && firstRowInEmojiArr[0] == 1) || (firstRowInEmojiArr.indices.contains(1) && firstRowInEmojiArr[1] == 1)
                 
                 if !hasUpvote && !hasDownvote && (emojiId != 0 && emojiId != 1) {
-//                    print("Too many emojis, don't have both upvote or downvotes need 2 spots for them.")
+                    // print("Too many emojis, don't have both upvote or downvotes need 2 spots for them.")
+                    self.dismissView() // Dismiss as the action cannot be completed
                     return
-                } else if colCount ==  self.forumDataStore.threadDataStores[self.pickedThreadId]!.emojis.maxEmojiCountPerRow && ((!hasUpvote && emojiId != 0) || (!hasDownvote  && emojiId != 1)) {
-//                    print("Too many emojis, don't have upvote or downvote and needs 1 spot for it.")
+                } else if colCount == threadDataStore.emojis.maxEmojiCountPerRow && ((!hasUpvote && emojiId != 0) || (!hasDownvote  && emojiId != 1)) {
+                    // print("Too many emojis, don't have upvote or downvote and needs 1 spot for it.")
+                    self.dismissView() // Dismiss as the action cannot be completed
                     return
                 }
             }
-            
-            self.forumDataStore.threadDataStores[self.pickedThreadId]!.addEmojiByThreadId(emojiId: emojiId)
+            threadDataStore.addEmojiByThreadId(emojiId: emojiId)
         }
         
         self.dismissView()
@@ -113,12 +127,24 @@ struct EmojiPickerPopupView: View {
                     ScrollView(.vertical) {
                         HStack(spacing: 0) {
                             ForEach(appWideAssets.emojiArray, id: \.self) { emojiId in
-                                Image(uiImage: appWideAssets.emojis[emojiId]!!)
-                                    .resizable()
-                                    .frame(width: 25, height: 25)
-                                    .padding(.horizontal, 3)
-                                    .onTapGesture {
-                                        self.addEmoji(emojiId: emojiId)
+                                // Safely unwrap emoji image
+                                if let emojiUIImage = appWideAssets.emojis[emojiId], let actualImage = emojiUIImage {
+                                    Image(uiImage: actualImage)
+                                        .resizable()
+                                        .frame(width: 25, height: 25)
+                                        .padding(.horizontal, 3)
+                                        .onTapGesture {
+                                            self.addEmoji(emojiId: emojiId)
+                                    }
+                                } else {
+                                    Image(systemName: "questionmark.circle") // Placeholder
+                                        .resizable()
+                                        .frame(width: 25, height: 25)
+                                        .padding(.horizontal, 3)
+                                        .onTapGesture {
+                                            // Optionally handle tap on placeholder, or disable it
+                                            print("Attempted to use a missing emoji: ID \(emojiId)")
+                                        }
                                 }
                             }
                         }
@@ -133,7 +159,7 @@ struct EmojiPickerPopupView: View {
 struct EmojiPickerPopupViewThreadVer: View {
     @ObservedObject var threadDataStore: ThreadDataStore
     
-    @Binding var pickedThreadId: Int
+    @Binding var pickedThreadId: Int // Although present, not directly used by `addEmoji` in this version
     var turnBottomPopup: (Bool) -> Void
     var toggleBottomBarState: (BottomBarState) -> Void
     var togglePickedUser: (User) -> Void
@@ -148,73 +174,80 @@ struct EmojiPickerPopupViewThreadVer: View {
     }
     
     func addEmoji(emojiId: Int) {
-        let taskGroup = DispatchGroup()
+        // This version directly uses self.threadDataStore passed in
+        let taskGroup = DispatchGroup() // taskGroup is initialized but not used for its notification features here.
         
         switch emojiId {
-        // Upvote
-        case 0:
-            if self.threadDataStore.vote != nil {
-                switch self.threadDataStore.vote!.direction {
+        case 0: // Upvote
+            if let vote = self.threadDataStore.vote {
+                switch vote.direction {
                 case 1:
                     break
                 case 0:
                     self.threadDataStore.upvoteByExistingVoteId()
-                    break
                 case -1:
                     self.threadDataStore.switchUpvote()
-                    break
                 default:
-                    print("Vote direction is invalid.")
+                    print("Invalid vote direction.")
                 }
             } else {
                 self.threadDataStore.addNewUpvote()
             }
-            
-            break
-        case 1:
-            if self.threadDataStore.vote != nil {
-                switch self.threadDataStore.vote!.direction {
+        case 1: // Downvote
+            if let vote = self.threadDataStore.vote {
+                switch vote.direction {
                 case -1:
-                    return
+                    break // Corrected: was return, should be break to allow dismissView
                 case 0:
                     self.threadDataStore.downvoteByExistingVoteId()
-                    break
                 case 1:
                     self.threadDataStore.switchDownvote()
-                    break
                 default:
-                    print("Vote direction is invalid.")
+                    print("Invalid vote direction.")
                 }
             } else {
                 self.threadDataStore.addNewDownvote()
             }
-            break
-        default:
-            // already reacted
-            if self.threadDataStore.emojis.didReactToEmoji[emojiId] != nil && self.threadDataStore.emojis.didReactToEmoji[emojiId]! == true {
+        default: // Other emojis
+            if self.threadDataStore.emojis.didReactToEmoji[emojiId] == true { // Assuming true if key exists and is true
                 break
             }
             
             let rowCount = self.threadDataStore.emojis.emojiArr.count
-            let colCount = self.threadDataStore.emojis.emojiArr[rowCount - 1].count
+            guard !self.threadDataStore.emojis.emojiArr.isEmpty, let lastRow = self.threadDataStore.emojis.emojiArr.last else {
+                print("Error: Emoji array is empty.")
+                self.dismissView()
+                return
+            }
+            let colCount = lastRow.count
             
             if rowCount == 2 && colCount >= 3 && self.threadDataStore.emojis.emojiCount[emojiId] == nil {
-                let hasUpvote = self.threadDataStore.emojis.emojiArr[0][0] == 0
-                let hasDownvote = self.threadDataStore.emojis.emojiArr[0][0] == 1 || self.threadDataStore.emojis.emojiArr[0][1] == 1
-                
+                 guard self.threadDataStore.emojis.emojiArr.indices.contains(0) else {
+                     print("Error: Emoji array first row is missing for count check.")
+                     self.dismissView()
+                     return
+                }
+                let firstRowInEmojiArr = self.threadDataStore.emojis.emojiArr[0]
+
+                let hasUpvote = firstRowInEmojiArr.indices.contains(0) && firstRowInEmojiArr[0] == 0
+                let hasDownvote = (firstRowInEmojiArr.indices.contains(0) && firstRowInEmojiArr[0] == 1) || (firstRowInEmojiArr.indices.contains(1) && firstRowInEmojiArr[1] == 1)
+
                 if !hasUpvote && !hasDownvote && (emojiId != 0 && emojiId != 1) {
-//                    print("Too many emojis, don't have both upvote or downvotes need 2 spots for them.")
+                    // print("Too many emojis, don't have both upvote or downvotes need 2 spots for them.")
+                    self.dismissView()
                     return
                 } else if colCount ==  self.threadDataStore.emojis.maxEmojiCountPerRow && ((!hasUpvote && emojiId != 0) || (!hasDownvote  && emojiId != 1)) {
-//                    print("Too many emojis, don't have upvote or downvote and needs 1 spot for it.")
+                    // print("Too many emojis, don't have upvote or downvote and needs 1 spot for it.")
+                    self.dismissView()
                     return
                 }
             }
-            
             self.threadDataStore.addEmojiByThreadId(emojiId: emojiId)
         }
         
-        taskGroup.notify(queue: .global()) {
+        // taskGroup.notify is called, but no enter() was called, so it will notify immediately.
+        // This might be intentional if dismissView() should always happen.
+        taskGroup.notify(queue: .global()) { // Consider .main if dismissView() has UI updates
             self.dismissView()
         }
     }
@@ -240,12 +273,24 @@ struct EmojiPickerPopupViewThreadVer: View {
                     ScrollView(.vertical) {
                         HStack(spacing: 0) {
                             ForEach(appWideAssets.emojiArray, id: \.self) { emojiId in
-                                Image(uiImage: appWideAssets.emojis[emojiId]!!)
-                                    .resizable()
-                                    .frame(width: 25, height: 25)
-                                    .padding(.horizontal, 3)
-                                    .onTapGesture {
-                                        self.addEmoji(emojiId: emojiId)
+                                 // Safely unwrap emoji image
+                                if let emojiUIImage = appWideAssets.emojis[emojiId], let actualImage = emojiUIImage {
+                                    Image(uiImage: actualImage)
+                                        .resizable()
+                                        .frame(width: 25, height: 25)
+                                        .padding(.horizontal, 3)
+                                        .onTapGesture {
+                                            self.addEmoji(emojiId: emojiId)
+                                    }
+                                } else {
+                                    Image(systemName: "questionmark.circle") // Placeholder
+                                        .resizable()
+                                        .frame(width: 25, height: 25)
+                                        .padding(.horizontal, 3)
+                                        .onTapGesture {
+                                            // Optionally handle tap on placeholder, or disable it
+                                            print("Attempted to use a missing emoji: ID \(emojiId)")
+                                        }
                                 }
                             }
                         }

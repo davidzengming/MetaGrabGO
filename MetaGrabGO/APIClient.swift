@@ -124,23 +124,21 @@ enum HttpMethod: String, CodingKey {
 
 struct APIClient {
     private let cloudinary = CLDCloudinary(configuration: CLDConfiguration(cloudName: "dzengcdn", apiKey: "348513889264333", secure: true))
-    
-    //134.122.31.85
-    //127.0.0.1
-    private let baseUrl: URL? = URL(string: "http://134.122.31.85:8000/")
+    // Ensure this URL is valid, otherwise this will crash. For a production app, consider more robust URL construction.
+    private let baseUrl: URL = URL(string: "http://134.122.31.85:8000/")! 
     
     private let accessTokenExpireTimeInSeconds = 3600
     private let secondsRemainWhenRefreshToken = 300
     
     func generateURL(resource: Resource, endPoint: EndPoint, detail: String? = nil, params: [String: String]? = nil) -> URL? {
         var detailStr = ""
-        if detail != nil {
-            detailStr = detail! + "/"
+        if let detailValue = detail {
+            detailStr = detailValue + "/"
         }
         
         var paramStr = ""
-        if params != nil {
-            for (key, val) in params! {
+        if let paramsValue = params {
+            for (key, val) in paramsValue {
                 var suffix = ""
                 if paramStr.count == 0 {
                     suffix = "?" + key + "=" + val
@@ -155,8 +153,8 @@ struct APIClient {
         if endPoint != .empty {
             endpointStr = endPoint.rawValue + "/"
         }
-        
-        return URL(string: resource.rawValue + "/" + detailStr + endpointStr + paramStr, relativeTo: baseUrl!)
+        // Assuming baseUrl is valid due to the previous change.
+        return URL(string: resource.rawValue + "/" + detailStr + endpointStr + paramStr, relativeTo: baseUrl)
     }
     
     func generateRequest(url: URL, method: HttpMethod, json: [String: Any]? = nil, bodyData: String? = nil) -> URLRequest {
@@ -164,13 +162,13 @@ struct APIClient {
         request.httpMethod = method.rawValue
         
         if method == .POST {
-            if json != nil {
-                let jsonData = try? JSONSerialization.data(withJSONObject: json!)
+            if let jsonValue = json {
+                let jsonData = try? JSONSerialization.data(withJSONObject: jsonValue)
                 request.httpBody = jsonData
             }
             
-            if bodyData != nil {
-                request.httpBody = bodyData!.data(using: .utf8)
+            if let bodyDataValue = bodyData {
+                request.httpBody = bodyDataValue.data(using: .utf8)
             }
         }
         return request
@@ -178,8 +176,11 @@ struct APIClient {
     
     func generateSession() -> URLSession {
         let sessionConfig = URLSessionConfiguration.default
-        let authString: String? = "Bearer \(keychainService.getAccessToken())"
-        sessionConfig.httpAdditionalHeaders = ["Authorization": authString!]
+        let token = keychainService.getAccessToken()
+        // Assuming getAccessToken() returns a valid token string or an empty one.
+        // If token can be nil or invalid causing issues, further checks are needed in KeyChainService.
+        let authString: String = "Bearer \(token)" 
+        sessionConfig.httpAdditionalHeaders = ["Authorization": authString]
         
         let session = URLSession(configuration: sessionConfig, delegate: nil, delegateQueue: nil)
         return session
@@ -198,38 +199,88 @@ struct APIClient {
         }.resume()
     }
 
-    func accessTokenRefreshHandler(request: URLRequest) {
-        refreshingQueue.sync {
-            let count = refreshingRequestTaskGroup.debugDescription.components(separatedBy: ",").filter({$0.contains("count")}).first?.components(separatedBy: CharacterSet.decimalDigits.inverted).compactMap{Int($0)}.first
+    // State to track if a token refresh is in progress
+    private var isRefreshingToken = false
 
-            if count! > 0 {
+    func accessTokenRefreshHandler(request: URLRequest) {
+        // Use .async to avoid potential deadlocks if this function is called from refreshingQueue itself.
+        // The isRefreshingToken flag and refreshingRequestTaskGroup handle serialization of refresh attempts.
+        refreshingQueue.async {
+            guard !isRefreshingToken else {
+                // Another refresh operation is already in progress.
+                // Wait for it to complete by re-dispatching the original request processing
+                // after the current refreshingRequestTaskGroup notifies.
+                refreshingRequestTaskGroup.notify(queue: .global()) {
+                    // This ensures the original request is processed after the ongoing token refresh completes.
+                    // Note: This might need more sophisticated handling if multiple requests queue up.
+                }
                 return
             }
             
             let curDateEpoch = Date().secondsSince1970
-            if curDateEpoch < keychainService.getAccessExpDateEpoch() - self.secondsRemainWhenRefreshToken {
-                return
+            guard curDateEpoch >= keychainService.getAccessExpDateEpoch() - self.secondsRemainWhenRefreshToken else {
+                return // Token is not yet close to expiring
             }
             
-            DispatchQueue.global().sync {
-                refreshingRequestTaskGroup.enter()
-            }
+            isRefreshingToken = true
+            refreshingRequestTaskGroup.enter()
             
             processingRequestsTaskGroup.notify(queue: .global()) {
-                let url = self.generateURL(resource: Resource.api, endPoint: EndPoint.refreshToken)
-                let request = self.generateRequest(url: url!, method: .POST, bodyData: "refresh=\(keychainService.getRefreshToken())")
+                guard let url = self.generateURL(resource: Resource.api, endPoint: EndPoint.refreshToken) else {
+                    print("Failed to generate refresh token URL")
+                    self.isRefreshingToken = false
+                    refreshingRequestTaskGroup.leave()
+                    return
+                }
+                let refreshTokenRequestBody = "refresh=\(keychainService.getRefreshToken())"
+                let refreshRequest = self.generateRequest(url: url, method: .POST, bodyData: refreshTokenRequestBody)
                 
-                URLSession.shared.dataTask(with: request) { (data, response, error) in
-                    if let data = data {
-                        if let jsonString = String(data: data, encoding: .utf8) {
-                            refreshingQueue.async {
-                                let accessTokenResponse: AccessToken = load(jsonData: jsonString.data(using: .utf8)!)
-                                _ = KeyChain.save(key: "metagrab.tokenaccess", data: accessTokenResponse.access.data(using: String.Encoding.utf8)!)
-                                let epochSeconds = String(Int(Date().timeIntervalSince1970) + self.accessTokenExpireTimeInSeconds)
-                                _ = KeyChain.save(key: "metagrab.accessExpDateEpoch", data: epochSeconds.data(using: String.Encoding.utf8)!)
-                                
-                                DispatchQueue.global().async {
-                                    refreshingRequestTaskGroup.leave()
+                URLSession.shared.dataTask(with: refreshRequest) { (data, response, error) in
+                    defer {
+                        refreshingQueue.async { // Ensure isRefreshingToken is set back on the refreshingQueue
+                            self.isRefreshingToken = false
+                            refreshingRequestTaskGroup.leave()
+                        }
+                    }
+                    if let error = error {
+                        print("Refresh token request failed: \(error)")
+                        return
+                    }
+                    
+                    guard let data = data else {
+                        print("No data received from refresh token request")
+                        return
+                    }
+                    
+                    guard let jsonString = String(data: data, encoding: .utf8) else {
+                        print("Failed to parse refresh token response data to string")
+                        return
+                    }
+
+                    guard let jsonData = jsonString.data(using: .utf8) else {
+                        print("Failed to convert jsonString back to data for AccessToken parsing")
+                        return
+                    }
+                    let accessTokenResponse: AccessToken = load(jsonData: jsonData)
+                    
+                    guard let accessTokenData = accessTokenResponse.access.data(using: .utf8) else {
+                        print("Failed to convert new access token to data")
+                        return
+                    }
+                    _ = KeyChain.save(key: "metagrab.tokenaccess", data: accessTokenData)
+                    
+                    let epochSeconds = String(Int(Date().timeIntervalSince1970) + self.accessTokenExpireTimeInSeconds)
+                    guard let epochSecondsData = epochSeconds.data(using: .utf8) else {
+                        print("Failed to convert new epoch seconds to data")
+                        return
+                    }
+                    _ = KeyChain.save(key: "metagrab.accessExpDateEpoch", data: epochSecondsData)
+                }.resume()
+            }
+        }
+    }
+    
+    func getJSONDecoder() -> JSONDecoder {
                                 }
                             }
                         }

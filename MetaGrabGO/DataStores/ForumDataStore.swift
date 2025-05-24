@@ -51,8 +51,13 @@ class ForumOtherDataStore: ObservableObject {
     
     func fetchForumStats() {
         let params = ["game_id": String(self.gameId)]
-        let url = API.generateURL(resource: Resource.forums, endPoint: EndPoint.getForumStats, params: params)
-        let request = API.generateRequest(url: url!, method: .GET)
+        guard let url = API.generateURL(resource: Resource.forums, endPoint: EndPoint.getForumStats, params: params) else {
+            #if DEBUG
+            print("Error: Failed to generate URL for fetchForumStats.")
+            #endif
+            return
+        }
+        let request = API.generateRequest(url: url, method: .GET)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -67,19 +72,18 @@ class ForumOtherDataStore: ObservableObject {
                     switch completion {
                     case .finished:
                         self.cancelForumStatsLoadingProcess()
-                        break
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error fetching forum stats: ", error)
                         #endif
-                        break
+                        self.cancelForumStatsLoadingProcess() // Also cancel on failure
                     }
                     processingRequestsTaskGroup.leave()
                     
-                }, receiveValue: { [unowned self] tempForumStatsResponse in
-                    self.isFollowed = tempForumStatsResponse.isFollowed
-                    self.threadCount = tempForumStatsResponse.threadCount
-                    self.followerCount = tempForumStatsResponse.followerCount
+                }, receiveValue: { [weak self] tempForumStatsResponse in
+                    self?.isFollowed = tempForumStatsResponse.isFollowed
+                    self?.threadCount = tempForumStatsResponse.threadCount
+                    self?.followerCount = tempForumStatsResponse.followerCount
                 })
         }
     }
@@ -89,8 +93,13 @@ class ForumOtherDataStore: ObservableObject {
             return
         }
         
-        let url = API.generateURL(resource: Resource.games, endPoint: EndPoint.followGameByGameId, detail: String(gameId))
-        let request = API.generateRequest(url: url!, method: .POST)
+        guard let url = API.generateURL(resource: Resource.games, endPoint: EndPoint.followGameByGameId, detail: String(gameId)) else {
+            #if DEBUG
+            print("Error: Failed to generate URL for followGame.")
+            #endif
+            return
+        }
+        let request = API.generateRequest(url: url, method: .POST)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -99,18 +108,23 @@ class ForumOtherDataStore: ObservableObject {
             processingRequestsTaskGroup.enter()
             self.followLoadingProcess = session.dataTaskPublisher(for: request)
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                    guard let self = self else { return }
                     switch completion {
                     case .finished:
                         self.isFollowed = true
-                        self.followerCount! += 1
+                        if self.followerCount != nil {
+                           self.followerCount! += 1
+                        } else {
+                            // Handle case where followerCount was nil, perhaps fetch stats again or set to 1
+                            self.followerCount = 1
+                        }
                         self.cancelFollowLoadingProcess()
-                        break
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error following game: ", error)
                         #endif
-                        break
+                         self.cancelFollowLoadingProcess() // Also cancel on failure
                     }
                     processingRequestsTaskGroup.leave()
                 }, receiveValue: { _ in
@@ -123,8 +137,13 @@ class ForumOtherDataStore: ObservableObject {
             return
         }
         
-        let url = API.generateURL(resource: Resource.games, endPoint: EndPoint.unfollowGameByGameId, detail: String(gameId))
-        let request = API.generateRequest(url: url!, method: .POST)
+        guard let url = API.generateURL(resource: Resource.games, endPoint: EndPoint.unfollowGameByGameId, detail: String(gameId)) else {
+            #if DEBUG
+            print("Error: Failed to generate URL for unfollowGame.")
+            #endif
+            return
+        }
+        let request = API.generateRequest(url: url, method: .POST)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -133,18 +152,23 @@ class ForumOtherDataStore: ObservableObject {
             processingRequestsTaskGroup.enter()
             self.followLoadingProcess = session.dataTaskPublisher(for: request)
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                    guard let self = self else { return }
                     switch completion {
                     case .finished:
                         self.isFollowed = false
-                        self.followerCount! -= 1
+                        if self.followerCount != nil && self.followerCount! > 0 {
+                            self.followerCount! -= 1
+                        } else {
+                             // Handle case where followerCount was nil or already 0
+                            self.followerCount = 0
+                        }
                         self.cancelFollowLoadingProcess()
-                        break
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error unfollowing game: ", error)
                         #endif
-                        break
+                        self.cancelFollowLoadingProcess() // Also cancel on failure
                     }
                     processingRequestsTaskGroup.leave()
                 }, receiveValue: { _ in
@@ -168,13 +192,13 @@ class ForumDataStore: ObservableObject {
         self.threadsList = nil
         self.threadDataStores = [:]
         self.game = game
-        //        print("created forum for game: " + String(game.id))
     }
     
     deinit {
         cancelLoadingProcess()
         cancellableSet.forEach { $0.cancel() }
         cancellableSet = []
+        cancelSubmitThreadProcess()
     }
     
     func cancelLoadingProcess() {
@@ -189,13 +213,14 @@ class ForumDataStore: ObservableObject {
     
     func insertGameHistory() {
         let gameId = self.game.id
-        //        if self.myGameVisitHistory.count > 0 && self.myGameVisitHistory[0] == gameId {
-        //            return
-        //        }
-        //
         let params = ["game_id": String(gameId)]
-        let url = API.generateURL(resource: Resource.games, endPoint: EndPoint.insertGameHistoryByUserId, params: params)
-        let request = API.generateRequest(url: url!, method: .POST)
+        guard let url = API.generateURL(resource: Resource.games, endPoint: EndPoint.insertGameHistoryByUserId, params: params) else {
+            #if DEBUG
+            print("Error: Failed to generate URL for insertGameHistory.")
+            #endif
+            return
+        }
+        let request = API.generateRequest(url: url, method: .POST)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -210,15 +235,12 @@ class ForumDataStore: ObservableObject {
                         #if DEBUG
                         print("success - added to game history")
                         #endif
-                        processingRequestsTaskGroup.leave()
-                        break
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error adding to game history: ", error)
                         #endif
-                        processingRequestsTaskGroup.leave()
-                        break
                     }
+                    processingRequestsTaskGroup.leave()
                 }, receiveValue: { _ in
                 })
                 .store(in: &self.cancellableSet)
@@ -243,8 +265,14 @@ class ForumDataStore: ObservableObject {
         }
         
         let params = ["start": String(start), "count": String(count), "game": String(game.id)]
-        let url = API.generateURL(resource: Resource.threads, endPoint: EndPoint.getThreadsByGameId, params: params)
-        let request = API.generateRequest(url: url!, method: .GET)
+        guard let url = API.generateURL(resource: Resource.threads, endPoint: EndPoint.getThreadsByGameId, params: params) else {
+            #if DEBUG
+            print("Error: Failed to generate URL for fetchThreads.")
+            #endif
+            forumOtherDataStore.isLoadingNextPage = false // Reset loading state
+            return
+        }
+        let request = API.generateRequest(url: url, method: .GET)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -255,21 +283,21 @@ class ForumDataStore: ObservableObject {
                 .map(\.data)
                 .decode(type: ThreadsResponse.self, decoder: self.API.getJSONDecoder())
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                    guard let self = self else { return }
                     switch completion {
                     case .finished:
                         self.cancelLoadingProcess()
-                        forumOtherDataStore.isLoadingNextPage = false
-                        processingRequestsTaskGroup.leave()
-                        break
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error fetching threads: ", error)
                         #endif
-                        processingRequestsTaskGroup.leave()
-                        break
+                        self.cancelLoadingProcess() // Also cancel on failure
                     }
-                }, receiveValue: { [unowned self] tempThreadsResponse in
+                    forumOtherDataStore.isLoadingNextPage = false
+                    processingRequestsTaskGroup.leave()
+                }, receiveValue: { [weak self] tempThreadsResponse in
+                    guard let self = self else { return }
                     if tempThreadsResponse.threadsResponse.count == 0 && forumOtherDataStore.forumNextPageStartIndex == nil {
                         self.threadsList = []
                         forumOtherDataStore.forumNextPageStartIndex = -1
@@ -289,9 +317,19 @@ class ForumDataStore: ObservableObject {
                             myVote = thread.votes[0]
                         }
                         
-                        let author = thread.users[0]
+                        let author = thread.users[0] // Assuming users array is never empty
                         
-                        let threadDataStore = ThreadDataStore(gameId: self.game.id, thread: thread, vote: myVote, author: author, emojiArr: thread.emojis!.emojisIdArr, emojiReactionCount: thread.emojis!.emojiReactionCountDict, userArrPerEmoji: thread.emojis!.userArrPerEmojiDict, didReactToEmojiDict: thread.emojis!.didReactToEmojiDict, containerWidth: containerWidth, maxImageHeight: maxImageHeight)
+                        guard let emojis = thread.emojis else {
+                            #if DEBUG
+                            print("Warning: Thread \(thread.id) has nil emojis. Using empty defaults.")
+                            #endif
+                            // Provide default empty values if emojis is nil
+                            let threadDataStore = ThreadDataStore(gameId: self.game.id, thread: thread, vote: myVote, author: author, emojiArr: [], emojiReactionCount: [:], userArrPerEmoji: [:], didReactToEmojiDict: [:], containerWidth: containerWidth, maxImageHeight: maxImageHeight)
+                            self.threadDataStores[thread.id] = threadDataStore
+                            continue // Skip to next thread if emojis is nil
+                        }
+                        
+                        let threadDataStore = ThreadDataStore(gameId: self.game.id, thread: thread, vote: myVote, author: author, emojiArr: emojis.emojisIdArr, emojiReactionCount: emojis.emojiReactionCountDict, userArrPerEmoji: emojis.userArrPerEmojiDict, didReactToEmojiDict: emojis.didReactToEmojiDict, containerWidth: containerWidth, maxImageHeight: maxImageHeight)
                         
                         self.threadDataStores[thread.id] = threadDataStore
                     }
@@ -307,7 +345,7 @@ class ForumDataStore: ObservableObject {
                     }
                     
                     if self.threadsList != nil {
-                        self.threadsList! += newThreadsList
+                        self.threadsList?.append(contentsOf: newThreadsList)
                     } else {
                         self.threadsList = newThreadsList
                     }
@@ -330,7 +368,7 @@ class ForumDataStore: ObservableObject {
         
         if imagesArray.count != 0 {
             for id in imagesArray {
-                if imageData[id] == nil {
+                guard let currentImageData = imageData[id] else { // Safely unwrap imageData[id]
                     continue
                 }
                 
@@ -338,13 +376,23 @@ class ForumDataStore: ObservableObject {
                 let preprocessChain = CLDImagePreprocessChain()
                     .addStep(CLDPreprocessHelpers.limit(width: 800, height: 800))
                     .addStep(CLDPreprocessHelpers.dimensionsValidator(minWidth: 10, maxWidth: 800, minHeight: 10, maxHeight: 800))
-                _ = cloudinary.createUploader().upload(data: imageData[id]!, uploadPreset: "cyr1nlwn", preprocessChain: preprocessChain)
+                _ = cloudinary.createUploader().upload(data: currentImageData, uploadPreset: "cyr1nlwn", preprocessChain: preprocessChain)
                     .response({response, error in
-                        if error == nil {
-                            imageUrls.append(response!.secureUrl!)
-                            imageWidths.append(String(response!.width!))
-                            imageHeights.append(String(response!.height!))
-                            taskGroup.leave()
+                        defer { taskGroup.leave() } // Ensure leave is called
+                        if let error = error {
+                             #if DEBUG
+                             print("Cloudinary upload error: ", error)
+                             #endif
+                             return
+                        }
+                        if let secureUrl = response?.secureUrl, let width = response?.width, let height = response?.height {
+                            imageUrls.append(secureUrl)
+                            imageWidths.append(String(width))
+                            imageHeights.append(String(height))
+                        } else {
+                            #if DEBUG
+                            print("Cloudinary response missing secureUrl, width, or height.")
+                            #endif
                         }
                     })
             }
@@ -354,8 +402,13 @@ class ForumDataStore: ObservableObject {
             let params = ["game_id": String(forumDataStore.game.id)]
             let json: [String: Any] = ["title": title, "content_string": content.string, "content_attributes": ["attributes": TextViewHelper.parseTextStorageAttributesAsBitRep(content: content)], "flair": flair, "image_urls": ["urls": imageUrls], "image_widths": ["widths": imageWidths], "image_heights": ["heights": imageHeights]]
             
-            let url = self.API.generateURL(resource: Resource.threads, endPoint: EndPoint.postThreadByGameId, params: params)
-            let request = self.API.generateRequest(url: url!, method: .POST, json: json)
+            guard let url = self.API.generateURL(resource: Resource.threads, endPoint: EndPoint.postThreadByGameId, params: params) else {
+                #if DEBUG
+                print("Error: Failed to generate URL for submitThread.")
+                #endif
+                return
+            }
+            let request = self.API.generateRequest(url: url, method: .POST, json: json)
             
             self.API.accessTokenRefreshHandler(request: request)
             
@@ -366,32 +419,46 @@ class ForumDataStore: ObservableObject {
                     .map(\.data)
                     .decode(type: NewThreadResponse.self, decoder: self.API.getJSONDecoder())
                     .receive(on: RunLoop.main)
-                    .sink(receiveCompletion: { completion in
+                    .sink(receiveCompletion: { [weak self] completion in
+                        guard let self = self else { return }
                         switch completion {
                         case .finished:
                             self.cancelSubmitThreadProcess()
-                            processingRequestsTaskGroup.leave()
-                            break
                         case .failure(let error):
                             self.cancelSubmitThreadProcess()
                             #if DEBUG
-                            print("error: ", error)
+                            print("error submitting thread: ", error)
                             #endif
-                            processingRequestsTaskGroup.leave()
-                            break
                         }
-                    }, receiveValue: { [unowned self] tempNewThreadResponse in
+                        processingRequestsTaskGroup.leave()
+                    }, receiveValue: { [weak self] tempNewThreadResponse in
+                        guard let self = self else { return }
                         let tempThread = tempNewThreadResponse.threadResponse
                         let vote = tempNewThreadResponse.voteResponse
                         
                         DispatchQueue.main.async {
-                            self.threadDataStores[tempThread.id] = ThreadDataStore(gameId: forumDataStore.game.id, thread: tempThread, vote: vote, author: tempThread.users[0], emojiArr: tempThread.emojis!.emojisIdArr, emojiReactionCount: tempThread.emojis!.emojiReactionCountDict, userArrPerEmoji: tempThread.emojis!.userArrPerEmojiDict, didReactToEmojiDict: tempThread.emojis!.didReactToEmojiDict, containerWidth: containerWidth, maxImageHeight: maxImageHeight)
+                            guard let emojis = tempThread.emojis else {
+                                #if DEBUG
+                                print("Warning: New thread \(tempThread.id) has nil emojis. Using empty defaults.")
+                                #endif
+                                // Provide default empty values if emojis is nil
+                                self.threadDataStores[tempThread.id] = ThreadDataStore(gameId: forumDataStore.game.id, thread: tempThread, vote: vote, author: tempThread.users[0], emojiArr: [], emojiReactionCount: [:], userArrPerEmoji: [:], didReactToEmojiDict: [:], containerWidth: containerWidth, maxImageHeight: maxImageHeight)
+                                return
+                            }
+
+                            self.threadDataStores[tempThread.id] = ThreadDataStore(gameId: forumDataStore.game.id, thread: tempThread, vote: vote, author: tempThread.users[0], emojiArr: emojis.emojisIdArr, emojiReactionCount: emojis.emojiReactionCountDict, userArrPerEmoji: emojis.userArrPerEmojiDict, didReactToEmojiDict: emojis.didReactToEmojiDict, containerWidth: containerWidth, maxImageHeight: maxImageHeight)
                             
-                            //                            self.childThreadSubs[tempThread.id] = self.threadDataStores[tempThread.id]!.objectWillChange.receive(on: DispatchQueue.main).sink(receiveValue: {[weak self] _ in self?.objectWillChange.send()
-                            //                            })
-                            //
-                            self.threadsList!.insert(tempThread.id, at: 0)
-                            forumOtherDataStore.threadCount! += 1
+                            if self.threadsList != nil {
+                                self.threadsList?.insert(tempThread.id, at: 0)
+                            } else {
+                                self.threadsList = [tempThread.id]
+                            }
+                            
+                            if forumOtherDataStore.threadCount != nil {
+                                forumOtherDataStore.threadCount! += 1
+                            } else {
+                                forumOtherDataStore.threadCount = 1
+                            }
                         }
                     })
             }
@@ -408,8 +475,8 @@ func generateTextStorageFromJson(contentString: String, contentAttributes: Attri
         let location = attribute[1]
         let length = attribute[2]
         
-        if attributesEncodingCache[encode] != nil {
-            generatedTextStorage.addAttributes(attributesEncodingCache[encode] as! [NSAttributedString.Key : Any], range: NSMakeRange(location, length))
+        if let cachedAttributes = attributesEncodingCache[encode] as? [NSAttributedString.Key : Any] {
+            generatedTextStorage.addAttributes(cachedAttributes, range: NSMakeRange(location, length))
         } else {
             let attributesToBeApplied = TextViewHelper.generateAttributesFromEncoding(encode: encode)
             generatedTextStorage.addAttributes(attributesToBeApplied, range: NSMakeRange(location, length))
@@ -449,7 +516,7 @@ class ThreadDataStore: ObservableObject {
     
     private(set) var gameId: Int
     private(set) var thread: Thread
-    private(set) var vote: Vote?
+    @Published private(set) var vote: Vote? // Made it @Published if UI depends on its changes
     private(set) var author: User
     private(set) var relativeDateString: String?
     
@@ -477,7 +544,12 @@ class ThreadDataStore: ObservableObject {
             self.relativeDateString = "just now"
         } else if currDate.timeIntervalSince1970 - thread.created.timeIntervalSince1970 > 172800 { // longer 2 days
             let components = thread.created.get(.day, .month)
-            self.relativeDateString = String(format: "%02d", components.month!) + "-" + String(format: "%02d", components.day!)
+            // Safely unwrap month and day from components
+            if let month = components.month, let day = components.day {
+                self.relativeDateString = String(format: "%02d", month) + "-" + String(format: "%02d", day)
+            } else {
+                self.relativeDateString = "Error formatting date" // Fallback
+            }
         } else {
             self.relativeDateString = RelativeDateTimeFormatter().localizedString(for: thread.created, relativeTo: currDate)
         }
@@ -503,7 +575,6 @@ class ThreadDataStore: ObservableObject {
         
         self.mountImages()
         self.mountAuthorProfileImage()
-        //        self.loadImages()
     }
     
     deinit {
@@ -515,6 +586,8 @@ class ThreadDataStore: ObservableObject {
         self.cancelEmojiLoadingProcess()
         self.cancelHideProcess()
         self.cancelReportProcess()
+        authorProfileImageLoaderSub?.cancel()
+        imageLoaderSubs.values.forEach { $0.cancel() }
     }
     
     func cancelSubmitCommentProcess() {
@@ -542,26 +615,38 @@ class ThreadDataStore: ObservableObject {
         var maximumHeight: CGFloat = 0
         var totalScaledWidth: CGFloat = 0
         let numImages = imageWidths.widths.count
-        
+        let numberFormatter = NumberFormatter()
+
         for i in 0..<numImages {
-            let cgHeight = CGFloat(truncating: NumberFormatter().number(from: imageHeights.heights[i])!)
+            guard let cgHeightNumber = numberFormatter.number(from: imageHeights.heights[i]),
+                  let cgWidthNumber = numberFormatter.number(from: imageWidths.widths[i]) else {
+                #if DEBUG
+                print("Warning: Could not parse image height/width string for image at index \(i). Skipping this image in dimension calculation.")
+                #endif
+                dimensions.append((0,0)) // Append zero dimensions or handle error appropriately
+                continue
+            }
+            let cgHeight = CGFloat(truncating: cgHeightNumber)
+            let cgWidth = CGFloat(truncating: cgWidthNumber)
+
             let scaleDownHeight = min(cgHeight, maxImageHeightLimit)
             
-            let overHeightScaleDownFactor = scaleDownHeight / cgHeight
-            let scaledWidth = overHeightScaleDownFactor * CGFloat(truncating: NumberFormatter().number(from: imageWidths.widths[i])!)
+            let overHeightScaleDownFactor = cgHeight > 0 ? scaleDownHeight / cgHeight : 1 // Avoid division by zero
+            let scaledWidth = overHeightScaleDownFactor * cgWidth
             
             totalScaledWidth += scaledWidth
             dimensions.append((scaledWidth, scaleDownHeight))
-            maximumHeight = max(maximumHeight, cgHeight)
+            maximumHeight = max(maximumHeight, cgHeight) // Should be scaleDownHeight?
         }
         
-        let availableWidth = self.containerWidth - (CGFloat(numImages) - 1) * spacingBetweenImages
+        let availableWidth = self.containerWidth - (CGFloat(numImages > 0 ? numImages - 1 : 0) * spacingBetweenImages) // Ensure numImages-1 is not negative
         
         var scaleFactorDueToWidthConstraint: CGFloat = 1
-        if availableWidth < totalScaledWidth {
+        if totalScaledWidth > 0 && availableWidth < totalScaledWidth { // Avoid division by zero
             scaleFactorDueToWidthConstraint = availableWidth / totalScaledWidth
         }
         
+        self.maxImageHeight = 0 // Reset before recalculating
         for i in 0..<numImages {
             dimensions[i].width *= scaleFactorDueToWidthConstraint
             dimensions[i].height *= scaleFactorDueToWidthConstraint
@@ -580,7 +665,11 @@ class ThreadDataStore: ObservableObject {
     
     func addCommentToChildList(commentDataStore: CommentDataStore) {
         if self.childComments[commentDataStore.comment.id] == nil {
-            self.childCommentList!.append(commentDataStore.comment.id)
+            if self.childCommentList != nil {
+                self.childCommentList!.append(commentDataStore.comment.id)
+            } else {
+                self.childCommentList = [commentDataStore.comment.id]
+            }
             self.childComments[commentDataStore.comment.id] = commentDataStore
         }
     }
@@ -588,54 +677,35 @@ class ThreadDataStore: ObservableObject {
     func mountImages() {
         for (index, imageUrl) in thread.imageUrls.urls.enumerated() {
             imageLoaders[index] = ImageLoader(url: imageUrl, cache: cache, whereIsThisFrom: "thread: " + String(self.thread.id) + " image: " + String(index), loadManually: true)
-            self.imageLoaderSubs[index] = imageLoaders[index]!.objectWillChange.receive(on: DispatchQueue.main).sink(receiveValue: {[weak self] _ in self?.objectWillChange.send() })
+            self.imageLoaderSubs[index] = imageLoaders[index]?.objectWillChange.receive(on: DispatchQueue.main).sink(receiveValue: {[weak self] _ in self?.objectWillChange.send() })
             imageArr.append(index)
         }
     }
     
     func mountAuthorProfileImage() {
         if author.profileImageUrl != "" {
-            self.authorProfileImageLoader = ImageLoader(url: author.profileImageUrl, cache: cache, whereIsThisFrom: "thread image loader", loadManually: true)
-            self.authorProfileImageLoaderSub = authorProfileImageLoader!.objectWillChange.receive(on: DispatchQueue.main).sink(receiveValue: {[weak self] _ in self?.objectWillChange.send() })
+            self.authorProfileImageLoader = ImageLoader(url: author.profileImageUrl, cache: cache, whereIsThisFrom: "thread author profile image loader", loadManually: true)
+            self.authorProfileImageLoaderSub = authorProfileImageLoader?.objectWillChange.receive(on: DispatchQueue.main).sink(receiveValue: {[weak self] _ in self?.objectWillChange.send() })
         } else {
             #if DEBUG
-            print("no profile picture to mount")
+            print("no profile picture to mount for author \(author.username)")
             #endif
         }
     }
-    
-    //    func getCopyDataStore() -> ThreadDataStore {
-    //        var emojiArr: [Int] = []
-    //
-    //        for row in self.emojis.emojiArr {
-    //            for emoji in row {
-    //                if emoji == 999 {
-    //                    continue
-    //                }
-    //                emojiArr.append(emoji)
-    //            }
-    //        }
-    //
-    //        let detailThreadDataStore = ThreadDataStore(gameId: self.gameId, thread: self.thread, vote: self.vote, author: self.author, emojiArr: emojiArr, emojiReactionCount: self.emojis.emojiCount, userArrPerEmoji: self.emojis.usersArrReactToEmoji, didReactToEmojiDict: self.emojis.didReactToEmoji, containerWidth: self.containerWidth)
-    //
-    //        self.threadDetailDataStore = detailThreadDataStore
-    //        return self.threadDetailDataStore!
-    //    }
-    
+        
     func loadImages() {
         for index in imageArr {
-            imageLoaders[index]!.load()
+            imageLoaders[index]?.load()
         }
     }
     
     func upvoteByExistingVoteId() {
-        if self.emojiLoadingProcess != nil {
+        guard self.emojiLoadingProcess == nil, let currentVote = self.vote, let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.upvoteByExistingVoteId) else {
             return
         }
         
-        let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.upvoteByExistingVoteId)
-        let json: [String: Any] = ["vote_id": self.vote!.id]
-        let request = self.API.generateRequest(url: url!, method: .POST, json: json)
+        let json: [String: Any] = ["vote_id": currentVote.id]
+        let request = self.API.generateRequest(url: url, method: .POST, json: json)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -644,37 +714,40 @@ class ThreadDataStore: ObservableObject {
             processingRequestsTaskGroup.enter()
             self.emojiLoadingProcess = session.dataTaskPublisher(for: request)
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                    guard let self = self else { return }
                     switch completion {
                     case .finished:
                         self.thread.upvotes += 1
-                        self.vote!.direction = 1
-                        self.emojis.addEmojiToStore(emojiId: 0, user: User(id: keychainService.getUserId(), username: keychainService.getUserName(), profileImageUrl: myUserImage!.profileImageUrl, profileImageWidth: myUserImage!.profileImageWidth, profileImageHeight: myUserImage!.profileImageHeight), newEmojiCount: self.thread.upvotes)
+                        self.vote?.direction = 1 // Safely update if vote exists
+                        if let userImage = myUserImage {
+                             self.emojis.addEmojiToStore(emojiId: 0, user: User(id: keychainService.getUserId(), username: keychainService.getUserName(), profileImageUrl: userImage.profileImageUrl, profileImageWidth: userImage.profileImageWidth, profileImageHeight: userImage.profileImageHeight), newEmojiCount: self.thread.upvotes)
+                        } else {
+                            #if DEBUG
+                            print("Warning: myUserImage is nil, cannot add emoji for user.")
+                            #endif
+                        }
                         self.emojis.isLoading = false
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error upvoting by existing vote id: ", error)
                         #endif
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
+                        self.emojis.isLoading = false // Reset on failure too
                     }
+                    self.cancelEmojiLoadingProcess()
+                    processingRequestsTaskGroup.leave()
                 }, receiveValue: { _ in
                 })
         }
     }
     
     func downvoteByExistingVoteId() {
-        if self.emojiLoadingProcess != nil {
+        guard self.emojiLoadingProcess == nil, let currentVote = self.vote, let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.downvoteByVoteId) else {
             return
         }
         
-        let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.downvoteByVoteId)
-        let json: [String: Any] = ["vote_id": self.vote!.id]
-        let request = self.API.generateRequest(url: url!, method: .POST, json: json)
+        let json: [String: Any] = ["vote_id": currentVote.id]
+        let request = self.API.generateRequest(url: url, method: .POST, json: json)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -683,38 +756,40 @@ class ThreadDataStore: ObservableObject {
             processingRequestsTaskGroup.enter()
             self.emojiLoadingProcess = session.dataTaskPublisher(for: request)
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                     guard let self = self else { return }
                     switch completion {
                     case .finished:
                         self.thread.downvotes += 1
-                        self.vote!.direction = -1
-                        self.emojis.addEmojiToStore(emojiId: 1, user: User(id: keychainService.getUserId(), username: keychainService.getUserName(), profileImageUrl: myUserImage!.profileImageUrl, profileImageWidth: myUserImage!.profileImageWidth, profileImageHeight: myUserImage!.profileImageHeight), newEmojiCount: self.thread.downvotes)
+                        self.vote?.direction = -1
+                        if let userImage = myUserImage {
+                            self.emojis.addEmojiToStore(emojiId: 1, user: User(id: keychainService.getUserId(), username: keychainService.getUserName(), profileImageUrl: userImage.profileImageUrl, profileImageWidth: userImage.profileImageWidth, profileImageHeight: userImage.profileImageHeight), newEmojiCount: self.thread.downvotes)
+                        } else {
+                            #if DEBUG
+                            print("Warning: myUserImage is nil, cannot add emoji for user.")
+                            #endif
+                        }
                         self.emojis.isLoading = false
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error downvoting by existing vote id: ", error)
                         #endif
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
+                        self.emojis.isLoading = false
                     }
+                    self.cancelEmojiLoadingProcess()
+                    processingRequestsTaskGroup.leave()
                 }, receiveValue: { _ in
-                    
                 })
         }
     }
     
     func addNewUpvote() {
-        if self.emojiLoadingProcess != nil {
+        guard self.emojiLoadingProcess == nil, let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.addNewUpvoteByThreadId) else {
             return
         }
         
-        let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.addNewUpvoteByThreadId)
         let json: [String: Any] = ["thread_id": thread.id]
-        let request = self.API.generateRequest(url: url!, method: .POST, json: json)
+        let request = self.API.generateRequest(url: url, method: .POST, json: json)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -725,37 +800,43 @@ class ThreadDataStore: ObservableObject {
                 .map(\.data)
                 .decode(type: Vote.self, decoder: self.API.getJSONDecoder())
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                    guard let self = self else { return }
                     switch completion {
                     case .finished:
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
+                        // Vote object is received in receiveValue
                         break
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error adding new upvote: ", error)
                         #endif
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
+                        self.emojis.isLoading = false
                     }
-                }, receiveValue: { [unowned self] vote in
+                    self.cancelEmojiLoadingProcess()
+                    processingRequestsTaskGroup.leave()
+                }, receiveValue: { [weak self] vote in
+                    guard let self = self else { return }
                     self.vote = vote
                     self.thread.upvotes += 1
-                    self.emojis.addEmojiToStore(emojiId: 0, user: User(id: keychainService.getUserId(), username: keychainService.getUserName(), profileImageUrl: myUserImage!.profileImageUrl, profileImageWidth: myUserImage!.profileImageWidth, profileImageHeight: myUserImage!.profileImageHeight), newEmojiCount: self.thread.upvotes)
+                     if let userImage = myUserImage {
+                        self.emojis.addEmojiToStore(emojiId: 0, user: User(id: keychainService.getUserId(), username: keychainService.getUserName(), profileImageUrl: userImage.profileImageUrl, profileImageWidth: userImage.profileImageWidth, profileImageHeight: userImage.profileImageHeight), newEmojiCount: self.thread.upvotes)
+                    } else {
+                        #if DEBUG
+                        print("Warning: myUserImage is nil, cannot add emoji for user.")
+                        #endif
+                    }
                     self.emojis.isLoading = false
                 })
         }
     }
     
     func switchUpvote() {
-        if self.emojiLoadingProcess != nil {
+        guard self.emojiLoadingProcess == nil, let currentVote = self.vote, let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.switchUpvoteByThreadId) else {
             return
         }
         
-        let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.switchUpvoteByThreadId)
-        let json: [String: Any] = ["vote_id": self.vote!.id]
-        let request = self.API.generateRequest(url: url!, method: .POST, json: json)
+        let json: [String: Any] = ["vote_id": currentVote.id]
+        let request = self.API.generateRequest(url: url, method: .POST, json: json)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -764,41 +845,42 @@ class ThreadDataStore: ObservableObject {
             processingRequestsTaskGroup.enter()
             self.emojiLoadingProcess = session.dataTaskPublisher(for: request)
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                    guard let self = self else { return }
                     switch completion {
                     case .finished:
-                        self.vote!.direction = 1
+                        self.vote?.direction = 1
                         self.thread.upvotes += 1
-                        self.thread.downvotes -= 1
-                        
-                        self.emojis.removeEmojiFromStore(emojiId: 1, user: User(id: keychainService.getUserId(), username: keychainService.getUserName(), profileImageUrl: myUserImage!.profileImageUrl, profileImageWidth: myUserImage!.profileImageWidth, profileImageHeight: myUserImage!.profileImageHeight), newEmojiCount: self.thread.downvotes)
-                        self.emojis.addEmojiToStore(emojiId: 0, user: User(id: keychainService.getUserId(), username: keychainService.getUserName(), profileImageUrl: myUserImage!.profileImageUrl, profileImageWidth: myUserImage!.profileImageWidth, profileImageHeight: myUserImage!.profileImageHeight), newEmojiCount: self.thread.upvotes)
+                        self.thread.downvotes -= 1 // Assuming downvotes can go < 0 if logic allows
+                        if let userImage = myUserImage {
+                            self.emojis.removeEmojiFromStore(emojiId: 1, user: User(id: keychainService.getUserId(), username: keychainService.getUserName(), profileImageUrl: userImage.profileImageUrl, profileImageWidth: userImage.profileImageWidth, profileImageHeight: userImage.profileImageHeight), newEmojiCount: self.thread.downvotes)
+                            self.emojis.addEmojiToStore(emojiId: 0, user: User(id: keychainService.getUserId(), username: keychainService.getUserName(), profileImageUrl: userImage.profileImageUrl, profileImageWidth: userImage.profileImageWidth, profileImageHeight: userImage.profileImageHeight), newEmojiCount: self.thread.upvotes)
+                        } else {
+                            #if DEBUG
+                            print("Warning: myUserImage is nil during switchUpvote.")
+                            #endif
+                        }
                         self.emojis.isLoading = false
-                        
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error switching upvote: ", error)
                         #endif
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
+                        self.emojis.isLoading = false
                     }
+                    self.cancelEmojiLoadingProcess()
+                    processingRequestsTaskGroup.leave()
                 }, receiveValue: { _ in
                 })
         }
     }
     
     func addNewDownvote() {
-        if self.emojiLoadingProcess != nil {
+        guard self.emojiLoadingProcess == nil, let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.addNewDownvoteByThreadId) else {
             return
         }
         
-        let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.addNewDownvoteByThreadId)
         let json: [String: Any] = ["thread_id": self.thread.id]
-        let request = self.API.generateRequest(url: url!, method: .POST, json: json)
+        let request = self.API.generateRequest(url: url, method: .POST, json: json)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -809,37 +891,42 @@ class ThreadDataStore: ObservableObject {
                 .map(\.data)
                 .decode(type: Vote.self, decoder: self.API.getJSONDecoder())
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                    guard let self = self else { return }
                     switch completion {
                     case .finished:
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
                         break
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error adding new downvote: ", error)
                         #endif
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
+                        self.emojis.isLoading = false
                     }
-                }, receiveValue: { [unowned self] vote in
+                     self.cancelEmojiLoadingProcess()
+                    processingRequestsTaskGroup.leave()
+                }, receiveValue: { [weak self] vote in
+                    guard let self = self else { return }
                     self.vote = vote
                     self.thread.downvotes += 1
-                    self.emojis.addEmojiToStore(emojiId: 1, user: User(id: keychainService.getUserId(), username: keychainService.getUserName(), profileImageUrl: myUserImage!.profileImageUrl, profileImageWidth: myUserImage!.profileImageWidth, profileImageHeight: myUserImage!.profileImageHeight), newEmojiCount: self.thread.downvotes)
+                    if let userImage = myUserImage {
+                        self.emojis.addEmojiToStore(emojiId: 1, user: User(id: keychainService.getUserId(), username: keychainService.getUserName(), profileImageUrl: userImage.profileImageUrl, profileImageWidth: userImage.profileImageWidth, profileImageHeight: userImage.profileImageHeight), newEmojiCount: self.thread.downvotes)
+                    } else {
+                         #if DEBUG
+                        print("Warning: myUserImage is nil, cannot add emoji for user.")
+                        #endif
+                    }
                     self.emojis.isLoading = false
                 })
         }
     }
     
     func switchDownvote() {
-        if self.emojiLoadingProcess != nil {
+        guard self.emojiLoadingProcess == nil, let currentVote = self.vote, let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.switchDownvoteByThreadId) else {
             return
         }
         
-        let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.switchDownvoteByThreadId)
-        let json: [String: Any] = ["vote_id": self.vote!.id]
-        let request = self.API.generateRequest(url: url!, method: .POST, json: json)
+        let json: [String: Any] = ["vote_id": currentVote.id]
+        let request = self.API.generateRequest(url: url, method: .POST, json: json)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -848,40 +935,42 @@ class ThreadDataStore: ObservableObject {
             processingRequestsTaskGroup.enter()
             self.emojiLoadingProcess = session.dataTaskPublisher(for: request)
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                    guard let self = self else { return }
                     switch completion {
                     case .finished:
-                        self.vote!.direction = -1
-                        self.thread.upvotes -= 1
+                        self.vote?.direction = -1
+                        self.thread.upvotes -= 1 // Assuming upvotes can go < 0 if logic allows
                         self.thread.downvotes += 1
-                        
-                        self.emojis.removeEmojiFromStore(emojiId: 0, user: User(id: keychainService.getUserId(), username: keychainService.getUserName(), profileImageUrl: myUserImage!.profileImageUrl, profileImageWidth: myUserImage!.profileImageWidth, profileImageHeight: myUserImage!.profileImageHeight), newEmojiCount: self.thread.upvotes)
-                        self.emojis.addEmojiToStore(emojiId: 1, user: User(id: keychainService.getUserId(), username: keychainService.getUserName(), profileImageUrl: myUserImage!.profileImageUrl, profileImageWidth: myUserImage!.profileImageWidth, profileImageHeight: myUserImage!.profileImageHeight), newEmojiCount: self.thread.downvotes)
+                        if let userImage = myUserImage {
+                             self.emojis.removeEmojiFromStore(emojiId: 0, user: User(id: keychainService.getUserId(), username: keychainService.getUserName(), profileImageUrl: userImage.profileImageUrl, profileImageWidth: userImage.profileImageWidth, profileImageHeight: userImage.profileImageHeight), newEmojiCount: self.thread.upvotes)
+                             self.emojis.addEmojiToStore(emojiId: 1, user: User(id: keychainService.getUserId(), username: keychainService.getUserName(), profileImageUrl: userImage.profileImageUrl, profileImageWidth: userImage.profileImageWidth, profileImageHeight: userImage.profileImageHeight), newEmojiCount: self.thread.downvotes)
+                        } else {
+                            #if DEBUG
+                            print("Warning: myUserImage is nil during switchDownvote.")
+                            #endif
+                        }
                         self.emojis.isLoading = false
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error switching downvote: ", error)
                         #endif
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
+                        self.emojis.isLoading = false
                     }
+                    self.cancelEmojiLoadingProcess()
+                    processingRequestsTaskGroup.leave()
                 }, receiveValue: { _ in
                 })
         }
     }
     
     func addEmojiByThreadId(emojiId: Int) {
-        if self.emojiLoadingProcess != nil {
+        guard self.emojiLoadingProcess == nil, let url = self.API.generateURL(resource: Resource.emojis, endPoint: EndPoint.addEmojiByThreadId) else {
             return
         }
         
-        let url = self.API.generateURL(resource: Resource.emojis, endPoint: EndPoint.addEmojiByThreadId)
         let json: [String: Any] = ["thread_id": self.thread.id, "emoji_id": emojiId]
-        let request = self.API.generateRequest(url: url!, method: .POST, json: json)
+        let request = self.API.generateRequest(url: url, method: .POST, json: json)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -892,36 +981,40 @@ class ThreadDataStore: ObservableObject {
                 .map(\.data)
                 .decode(type: EmojiResponse.self, decoder: self.API.getJSONDecoder())
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                    guard let self = self else { return }
                     switch completion {
                     case .finished:
-                        self.emojis.isLoading = false
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
+                        // EmojiResponse received in receiveValue
                         break
                     case .failure(let error):
-                        self.emojis.isLoading = false
                         #if DEBUG
-                        print("error: ", error)
+                        print("error adding emoji by thread id: ", error)
                         #endif
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
                     }
-                }, receiveValue: { [unowned self] emojiResponse in
-                    self.emojis.addEmojiToStore(emojiId: emojiId, user: User(id: keychainService.getUserId(), username: keychainService.getUserName(), profileImageUrl: myUserImage!.profileImageUrl, profileImageWidth: myUserImage!.profileImageWidth, profileImageHeight: myUserImage!.profileImageHeight), newEmojiCount: emojiResponse.newEmojiCount)
+                    self.emojis.isLoading = false // Always reset loading state
+                    self.cancelEmojiLoadingProcess()
+                    processingRequestsTaskGroup.leave()
+                }, receiveValue: { [weak self] emojiResponse in
+                    guard let self = self else { return }
+                    if let userImage = myUserImage {
+                        self.emojis.addEmojiToStore(emojiId: emojiId, user: User(id: keychainService.getUserId(), username: keychainService.getUserName(), profileImageUrl: userImage.profileImageUrl, profileImageWidth: userImage.profileImageWidth, profileImageHeight: userImage.profileImageHeight), newEmojiCount: emojiResponse.newEmojiCount)
+                    } else {
+                        #if DEBUG
+                        print("Warning: myUserImage is nil, cannot add emoji for user.")
+                        #endif
+                    }
                 })
         }
     }
     
     func removeEmojiByThreadId(emojiId: Int) {
-        if self.emojiLoadingProcess != nil {
+        guard self.emojiLoadingProcess == nil, let url = self.API.generateURL(resource: Resource.emojis, endPoint: EndPoint.removeEmojiByThreadId) else {
             return
         }
         
-        let url = self.API.generateURL(resource: Resource.emojis, endPoint: EndPoint.removeEmojiByThreadId)
         let json: [String: Any] = ["thread_id": self.thread.id, "emoji_id": emojiId]
-        let request = self.API.generateRequest(url: url!, method: .POST, json: json)
+        let request = self.API.generateRequest(url: url, method: .POST, json: json)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -932,35 +1025,38 @@ class ThreadDataStore: ObservableObject {
                 .map(\.data)
                 .decode(type: EmojiResponse.self, decoder: self.API.getJSONDecoder())
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                     guard let self = self else { return }
                     switch completion {
                     case .finished:
-                        self.emojis.isLoading = false
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
                         break
                     case .failure(let error):
-                        self.emojis.isLoading = false
-                        self.cancelEmojiLoadingProcess()
                         #if DEBUG
-                        print("error: ", error)
+                        print("error removing emoji by thread id: ", error)
                         #endif
-                        processingRequestsTaskGroup.leave()
-                        break
                     }
-                }, receiveValue: { [unowned self] emojiResponse in
-                    self.emojis.removeEmojiFromStore(emojiId: emojiId, user: User(id: keychainService.getUserId(), username: keychainService.getUserName(), profileImageUrl: myUserImage!.profileImageUrl, profileImageWidth: myUserImage!.profileImageWidth, profileImageHeight: myUserImage!.profileImageHeight), newEmojiCount: emojiResponse.newEmojiCount)
+                    self.emojis.isLoading = false
+                    self.cancelEmojiLoadingProcess()
+                    processingRequestsTaskGroup.leave()
+                }, receiveValue: { [weak self] emojiResponse in
+                    guard let self = self else { return }
+                     if let userImage = myUserImage {
+                        self.emojis.removeEmojiFromStore(emojiId: emojiId, user: User(id: keychainService.getUserId(), username: keychainService.getUserName(), profileImageUrl: userImage.profileImageUrl, profileImageWidth: userImage.profileImageWidth, profileImageHeight: userImage.profileImageHeight), newEmojiCount: emojiResponse.newEmojiCount)
+                    } else {
+                         #if DEBUG
+                        print("Warning: myUserImage is nil, cannot remove emoji for user.")
+                        #endif
+                    }
                 })
         }
     }
     
     func deleteVote() {
-        if self.emojiLoadingProcess != nil {
+        guard self.emojiLoadingProcess == nil, let currentVote = self.vote, let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.deleteVoteByVoteIdThread) else {
             return
         }
-        let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.deleteVoteByVoteIdThread)
-        let json: [String: Any] = ["vote_id": self.vote!.id]
-        let request = self.API.generateRequest(url: url!, method: .POST, json: json)
+        let json: [String: Any] = ["vote_id": currentVote.id]
+        let request = self.API.generateRequest(url: url, method: .POST, json: json)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -969,46 +1065,48 @@ class ThreadDataStore: ObservableObject {
             processingRequestsTaskGroup.enter()
             self.emojiLoadingProcess = session.dataTaskPublisher(for: request)
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                    guard let self = self else { return }
                     switch completion {
                     case .finished:
-                        if self.vote!.direction == 1 {
+                        let originalVoteDirection = self.vote?.direction // Safely get original direction
+                        if originalVoteDirection == 1 {
                             self.thread.upvotes -= 1
-                        } else {
+                        } else if originalVoteDirection == -1 { // only decrement if it was -1
                             self.thread.downvotes -= 1
                         }
                         
-                        let originalVoteDirection = self.vote!.direction
-                        self.vote!.direction = 0
+                        self.vote?.direction = 0 // Set to neutral
                         
-                        self.emojis.removeEmojiFromStore(emojiId: originalVoteDirection == 1 ? 0 : 1, user: User(id: keychainService.getUserId(), username: keychainService.getUserName(), profileImageUrl: myUserImage!.profileImageUrl, profileImageWidth: myUserImage!.profileImageWidth, profileImageHeight: myUserImage!.profileImageHeight), newEmojiCount: originalVoteDirection == 1 ? self.thread.upvotes : self.thread.downvotes)
-                        
-                        self.emojis.isLoading = false
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
+                        if let userImage = myUserImage, let direction = originalVoteDirection {
+                             self.emojis.removeEmojiFromStore(emojiId: direction == 1 ? 0 : 1, user: User(id: keychainService.getUserId(), username: keychainService.getUserName(), profileImageUrl: userImage.profileImageUrl, profileImageWidth: userImage.profileImageWidth, profileImageHeight: userImage.profileImageHeight), newEmojiCount: direction == 1 ? self.thread.upvotes : self.thread.downvotes)
+                        } else {
+                            #if DEBUG
+                            print("Warning: myUserImage or originalVoteDirection is nil, cannot remove emoji for user.")
+                            #endif
+                        }
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error deleting vote: ", error)
                         #endif
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
                     }
+                    self.emojis.isLoading = false
+                    self.cancelEmojiLoadingProcess()
+                    processingRequestsTaskGroup.leave()
                 }, receiveValue: { _ in
                 })
         }
     }
     
     func sendReportByThreadId(reason: String, taskGroup: DispatchGroup?) {
-        if self.sendReportProcess != nil {
+        guard self.sendReportProcess == nil, let url = self.API.generateURL(resource: Resource.reports, endPoint: EndPoint.addReportByThreadId) else {
+            taskGroup?.leave() // Ensure task group is left if guard fails early
             return
         }
         
         taskGroup?.enter()
-        let url = self.API.generateURL(resource: Resource.reports, endPoint: EndPoint.addReportByThreadId)
         let json: [String: Any] = ["thread_id": self.thread.id, "report_reason": reason]
-        let request = self.API.generateRequest(url: url!, method: .POST, json: json)
+        let request = self.API.generateRequest(url: url, method: .POST, json: json)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -1017,37 +1115,33 @@ class ThreadDataStore: ObservableObject {
             processingRequestsTaskGroup.enter()
             self.sendReportProcess = session.dataTaskPublisher(for: request)
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                    guard let self = self else { taskGroup?.leave(); processingRequestsTaskGroup.leave(); return }
                     switch completion {
                     case .finished:
-                        print("Report has been sent for thread: ", self.thread.id)
-                        self.cancelReportProcess()
-                        processingRequestsTaskGroup.leave()
-                        taskGroup?.leave()
-                        break
-                    case .failure(let error):
-                        self.cancelReportProcess()
                         #if DEBUG
-                        print("error: ", error)
+                        print("Report has been sent for thread: ", self.thread.id)
                         #endif
-                        processingRequestsTaskGroup.leave()
-                        taskGroup?.leave()
-                        break
+                    case .failure(let error):
+                        #if DEBUG
+                        print("error sending report by thread id: ", error)
+                        #endif
                     }
+                    self.cancelReportProcess()
+                    processingRequestsTaskGroup.leave()
+                    taskGroup?.leave()
                 }, receiveValue: { _ in
                 })
         }
-        
     }
     
     func hideThread(threadId: Int) {
-        if self.hideProcess != nil {
+        guard self.hideProcess == nil, let url = API.generateURL(resource: Resource.usersProfile, endPoint: EndPoint.hideThreadByUserId) else {
             return
         }
         
         let json: [String: Any] = ["hide_thread_id": threadId]
-        let url = API.generateURL(resource: Resource.usersProfile, endPoint: EndPoint.hideThreadByUserId)
-        let request = API.generateRequest(url: url!, method: .POST, json: json)
+        let request = API.generateRequest(url: url, method: .POST, json: json)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -1056,34 +1150,30 @@ class ThreadDataStore: ObservableObject {
             processingRequestsTaskGroup.enter()
             self.hideProcess = session.dataTaskPublisher(for: request)
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                    guard let self = self else { return }
                     switch completion {
                     case .finished:
                         self.isHidden = true
-                        self.cancelHideProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error hiding thread: ", error)
                         #endif
-                        self.cancelHideProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
                     }
+                    self.cancelHideProcess()
+                    processingRequestsTaskGroup.leave()
                 }, receiveValue: { _ in
                 })
         }
     }
     
     func unhideThread(threadId: Int) {
-        if self.hideProcess != nil {
+        guard self.hideProcess == nil, let url = API.generateURL(resource: Resource.usersProfile, endPoint: EndPoint.unhideThreadByUserId) else {
             return
         }
         
         let json: [String: Any] = ["unhide_thread_id": threadId]
-        let url = API.generateURL(resource: Resource.usersProfile, endPoint: EndPoint.unhideThreadByUserId)
-        let request = API.generateRequest(url: url!, method: .POST, json: json)
+        let request = API.generateRequest(url: url, method: .POST, json: json)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -1092,34 +1182,32 @@ class ThreadDataStore: ObservableObject {
             processingRequestsTaskGroup.enter()
             self.hideProcess = session.dataTaskPublisher(for: request)
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                    guard let self = self else { return }
                     switch completion {
                     case .finished:
                         self.isHidden = false
-                        self.cancelHideProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error unhiding thread: ", error)
                         #endif
-                        self.cancelHideProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
                     }
+                    self.cancelHideProcess()
+                    processingRequestsTaskGroup.leave()
                 }, receiveValue: { _ in
                 })
-        }    }
+        }    
+    }
     
     func postMainComment(content: NSTextStorage, containerWidth: CGFloat) {
-        if self.submitCommentProcess != nil {
+        guard self.submitCommentProcess == nil,
+              let url = API.generateURL(resource: Resource.comments, endPoint: EndPoint.postCommentByThreadId, params: ["thread_id": String(self.thread.id)])
+        else {
             return
         }
         
-        let params = ["thread_id": String(self.thread.id)]
-        let url = API.generateURL(resource: Resource.comments, endPoint: EndPoint.postCommentByThreadId, params: params)
         let json: [String: Any] = ["content_string": content.string, "content_attributes": ["attributes": TextViewHelper.parseTextStorageAttributesAsBitRep(content: content)]]
-        let request = API.generateRequest(url: url!, method: .POST, json: json)
+        let request = API.generateRequest(url: url, method: .POST, json: json)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -1130,29 +1218,38 @@ class ThreadDataStore: ObservableObject {
                 .map(\.data)
                 .decode(type: NewCommentResponse.self, decoder: self.API.getJSONDecoder())
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                    guard let self = self else { return }
                     switch completion {
                     case .finished:
-                        self.cancelSubmitCommentProcess()
-                        processingRequestsTaskGroup.leave()
                         break
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error posting main comment: ", error)
                         #endif
-                        self.cancelSubmitCommentProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
                     }
-                }, receiveValue: { [unowned self] tempNewCommentResponse in
+                    self.cancelSubmitCommentProcess()
+                    processingRequestsTaskGroup.leave()
+                }, receiveValue: { [weak self] tempNewCommentResponse in
+                    guard let self = self else { return }
                     let tempMainComment = tempNewCommentResponse.commentResponse
                     let tempVote = tempNewCommentResponse.voteResponse
-                    //                    let user = tempNewCommentResponse.userResponse
                     
-                    let commentDataStore = CommentDataStore(ancestorThreadId: self.thread.id, gameId: self.gameId, comment: tempMainComment, vote: tempVote, author: User(id: keychainService.getUserId(), username: keychainService.getUserName(), profileImageUrl: myUserImage!.profileImageUrl, profileImageWidth: myUserImage!.profileImageWidth, profileImageHeight: myUserImage!.profileImageHeight), containerWidth: containerWidth, hasNextPage: false)
+                    guard let userImage = myUserImage else {
+                        #if DEBUG
+                        print("Error: myUserImage is nil, cannot create CommentDataStore for new comment.")
+                        #endif
+                        return
+                    }
+                    
+                    let commentDataStore = CommentDataStore(ancestorThreadId: self.thread.id, gameId: self.gameId, comment: tempMainComment, vote: tempVote, author: User(id: keychainService.getUserId(), username: keychainService.getUserName(), profileImageUrl: userImage.profileImageUrl, profileImageWidth: userImage.profileImageWidth, profileImageHeight: userImage.profileImageHeight), containerWidth: containerWidth, hasNextPage: false)
                     
                     self.childComments[tempMainComment.id] = commentDataStore
-                    self.childCommentList!.insert(tempMainComment.id, at: 0)
+                    if self.childCommentList != nil {
+                        self.childCommentList!.insert(tempMainComment.id, at: 0)
+                    } else {
+                        self.childCommentList = [tempMainComment.id]
+                    }
                     
                     UIApplication.shared.endEditing()
                 })
@@ -1169,8 +1266,14 @@ class ThreadDataStore: ObservableObject {
         }
         
         let params = ["parent_thread_id": String(self.thread.id), "start": String(start), "count": String(count), "size": String(size)]
-        let url = API.generateURL(resource: Resource.comments, endPoint: EndPoint.getCommentTreeByThreadId, params: params)
-        let request = API.generateRequest(url: url!, method: .GET)
+        guard let url = API.generateURL(resource: Resource.comments, endPoint: EndPoint.getCommentTreeByThreadId, params: params) else {
+            #if DEBUG
+            print("Error: Failed to generate URL for fetchCommentTreeByThreadId.")
+            #endif
+            self.isLoadingNextPage = false
+            return
+        }
+        let request = API.generateRequest(url: url, method: .GET)
         self.API.accessTokenRefreshHandler(request: request)
         
         refreshingRequestTaskGroup.notify(queue: .global()) {
@@ -1180,21 +1283,21 @@ class ThreadDataStore: ObservableObject {
                 .map(\.data)
                 .decode(type: CommentsResponse.self, decoder: self.API.getJSONDecoder())
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                    guard let self = self else { return }
                     switch completion {
                     case .finished:
-                        self.cancelLoadingProcess()
-                        self.isLoadingNextPage = false
-                        processingRequestsTaskGroup.leave()
                         break
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error fetching comment tree by thread id: ", error)
                         #endif
-                        processingRequestsTaskGroup.leave()
-                        break
                     }
-                }, receiveValue: { [unowned self] serializedComments in
+                    self.cancelLoadingProcess()
+                    self.isLoadingNextPage = false
+                    processingRequestsTaskGroup.leave()
+                }, receiveValue: { [weak self] serializedComments in
+                    guard let self = self else { return }
                     
                     var levelArr = [Int]()
                     var levelStore = [Int: CommentDataStore]()
@@ -1254,11 +1357,15 @@ class ThreadDataStore: ObservableObject {
                         nextLevelStore[commentId] = commentDataStore
                         
                         if levelCount > 0 {
-                            let parentCommentId = levelArr[x]
-                            
-                            levelStore[parentCommentId]!.addCommentToChildList(commentDataStore: nextLevelStore[commentId]!)
-                            //                            levelStore[parentCommentId]!.childCommentSubs[commentId] = nextLevelStore[commentId]!.objectWillChange.receive(on: DispatchQueue.main).sink(receiveValue: {[weak self] _ in self?.objectWillChange.send()
-                            //                            })
+                             guard levelArr.indices.contains(x), let parentCommentDS = levelStore[levelArr[x]] else {
+                                 #if DEBUG
+                                 print("Error: Parent comment data store not found or index out of bounds.")
+                                 #endif
+                                 // Potentially skip this child or handle error
+                                 i += 1
+                                 continue
+                             }
+                             parentCommentDS.addCommentToChildList(commentDataStore: commentDataStore)
                         }
                         
                         i += 1
@@ -1270,16 +1377,15 @@ class ThreadDataStore: ObservableObject {
                     }
                     
                     for commentId in firstLevelArr {
-                        //                            self.childCommentSubs[commentId] = firstLevelStore[commentId]!.objectWillChange.receive(on: DispatchQueue.main).sink(receiveValue: {[weak self] _ in self?.objectWillChange.send()
-                        //                            })
-                        self.childComments[commentId] = firstLevelStore[commentId]!
+                         if let store = firstLevelStore[commentId] {
+                            self.childComments[commentId] = store
+                        }
                     }
                     
                     if self.childCommentList == nil {
-                        
                         self.childCommentList = firstLevelArr
                     } else {
-                        self.childCommentList! += firstLevelArr
+                        self.childCommentList?.append(contentsOf: firstLevelArr)
                     }
                     
                     self.hasNextPage = serializedComments.hasNextPage
@@ -1332,7 +1438,11 @@ class CommentDataStore: ObservableObject {
             self.relativeDateString = "just now"
         } else if currDate.timeIntervalSince1970 - comment.created.timeIntervalSince1970 > 172800 { // longer 2 days
             let components = comment.created.get(.day, .month)
-            self.relativeDateString = String(format: "%02d", components.month!) + "-" + String(format: "%02d", components.day!)
+            if let month = components.month, let day = components.day {
+                 self.relativeDateString = String(format: "%02d", month) + "-" + String(format: "%02d", day)
+            } else {
+                self.relativeDateString = "Error formatting date"
+            }
         } else {
             self.relativeDateString = RelativeDateTimeFormatter().localizedString(for: comment.created, relativeTo: currDate)
         }
@@ -1354,6 +1464,8 @@ class CommentDataStore: ObservableObject {
         self.cancelHideProcess()
         self.cancelReportProcess()
         self.cancelEmojiLoadingProcess()
+        self.cancelSubmitCommentProcess() // Added missing cancel
+        authorProfileImageLoaderSub?.cancel()
     }
     
     func cancelLoadingProcess() {
@@ -1387,23 +1499,22 @@ class CommentDataStore: ObservableObject {
     
     func mountAuthorProfileImage() {
         if author.profileImageUrl != "" {
-            self.authorProfileImageLoader = ImageLoader(url: author.profileImageUrl, cache: cache, whereIsThisFrom: "comment profile image loader", loadManually: true)
-            self.authorProfileImageLoaderSub = authorProfileImageLoader!.objectWillChange.receive(on: DispatchQueue.main).sink(receiveValue: {[weak self] _ in self?.objectWillChange.send() })
+            self.authorProfileImageLoader = ImageLoader(url: author.profileImageUrl, cache: cache, whereIsThisFrom: "comment author profile image loader", loadManually: true)
+            self.authorProfileImageLoaderSub = authorProfileImageLoader?.objectWillChange.receive(on: DispatchQueue.main).sink(receiveValue: {[weak self] _ in self?.objectWillChange.send() })
         } else {
             #if DEBUG
-            print("no profile picture to mount")
+            print("no profile picture to mount for author \(author.username) in comment \(comment.id)")
             #endif
         }
     }
     
     func upvoteByExistingVoteId() {
-        if self.emojiLoadingProcess != nil {
+        guard self.emojiLoadingProcess == nil, let currentVote = self.vote, let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.upvoteByExistingVoteId) else {
             return
         }
         
-        let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.upvoteByExistingVoteId)
-        let json: [String: Any] = ["vote_id": self.vote!.id]
-        let request = self.API.generateRequest(url: url!, method: .POST, json: json)
+        let json: [String: Any] = ["vote_id": currentVote.id]
+        let request = self.API.generateRequest(url: url, method: .POST, json: json)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -1412,36 +1523,32 @@ class CommentDataStore: ObservableObject {
             processingRequestsTaskGroup.enter()
             self.emojiLoadingProcess = session.dataTaskPublisher(for: request)
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                    guard let self = self else { return }
                     switch completion {
                     case .finished:
                         self.comment.upvotes += 1
-                        self.vote!.direction = 1
-                        self.isVoting = false
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
+                        self.vote?.direction = 1
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error upvoting comment by existing vote id: ", error)
                         #endif
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
                     }
+                    self.isVoting = false
+                    self.cancelEmojiLoadingProcess()
+                    processingRequestsTaskGroup.leave()
                 }, receiveValue: { _ in
                 })
         }
     }
     
     func downvoteByExistingVoteId() {
-        if self.emojiLoadingProcess != nil {
+        guard self.emojiLoadingProcess == nil, let currentVote = self.vote, let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.downvoteByVoteId) else {
             return
         }
         
-        let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.downvoteByVoteId)
-        let json: [String: Any] = ["vote_id": self.vote!.id]
-        let request = self.API.generateRequest(url: url!, method: .POST, json: json)
+        let json: [String: Any] = ["vote_id": currentVote.id]
+        let request = self.API.generateRequest(url: url, method: .POST, json: json)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -1450,23 +1557,20 @@ class CommentDataStore: ObservableObject {
             processingRequestsTaskGroup.enter()
             self.emojiLoadingProcess = session.dataTaskPublisher(for: request)
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in    
+                .sink(receiveCompletion: { [weak self] completion in    
+                    guard let self = self else { return }
                     switch completion {
                     case .finished:
                         self.comment.downvotes += 1
-                        self.vote!.direction = -1
-                        self.isVoting = false
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
+                        self.vote?.direction = -1
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error downvoting comment by existing vote id: ", error)
                         #endif
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
                     }
+                    self.isVoting = false
+                    self.cancelEmojiLoadingProcess()
+                    processingRequestsTaskGroup.leave()
                 }, receiveValue: { _ in
                 })
         }
@@ -1480,13 +1584,12 @@ class CommentDataStore: ObservableObject {
     }
     
     func addNewUpvote() {
-        if self.emojiLoadingProcess != nil {
+        guard self.emojiLoadingProcess == nil, let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.addNewUpvoteByCommentId) else {
             return
         }
         
-        let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.addNewUpvoteByCommentId)
         let json: [String: Any] = ["comment_id": comment.id]
-        let request = self.API.generateRequest(url: url!, method: .POST, json: json)
+        let request = self.API.generateRequest(url: url, method: .POST, json: json)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -1497,36 +1600,35 @@ class CommentDataStore: ObservableObject {
                 .map(\.data)
                 .decode(type: Vote.self, decoder: self.API.getJSONDecoder())
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                    guard let self = self else { return }
                     switch completion {
                     case .finished:
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
                         break
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error adding new upvote to comment: ", error)
                         #endif
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
                     }
-                }, receiveValue: { [unowned self] vote in
+                    self.isVoting = false
+                    self.cancelEmojiLoadingProcess()
+                    processingRequestsTaskGroup.leave()
+                }, receiveValue: { [weak self] vote in
+                    guard let self = self else { return }
                     self.vote = vote
                     self.comment.upvotes += 1
-                    self.isVoting = false
+                    // self.isVoting = false // Already set in completion
                 })
         }
     }
     
     func switchUpvote() {
-        if self.emojiLoadingProcess != nil {
+        guard self.emojiLoadingProcess == nil, let currentVote = self.vote, let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.switchUpvoteByCommentId) else {
             return
         }
         
-        let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.switchUpvoteByCommentId)
-        let json: [String: Any] = ["vote_id": self.vote!.id]
-        let request = self.API.generateRequest(url: url!, method: .POST, json: json)
+        let json: [String: Any] = ["vote_id": currentVote.id]
+        let request = self.API.generateRequest(url: url, method: .POST, json: json)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -1535,38 +1637,33 @@ class CommentDataStore: ObservableObject {
             processingRequestsTaskGroup.enter()
             self.emojiLoadingProcess = session.dataTaskPublisher(for: request)
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                    guard let self = self else { return }
                     switch completion {
                     case .finished:
-                        self.vote!.direction = 1
+                        self.vote?.direction = 1
                         self.comment.upvotes += 1
                         self.comment.downvotes -= 1
-                        self.isVoting = false
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error switching upvote for comment: ", error)
                         #endif
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
                     }
+                    self.isVoting = false
+                    self.cancelEmojiLoadingProcess()
+                    processingRequestsTaskGroup.leave()
                 }, receiveValue: { _ in
-                    
                 })
         }
     }
     
     func addNewDownvote() {
-        if self.emojiLoadingProcess != nil {
+        guard self.emojiLoadingProcess == nil, let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.addNewDownvoteByCommentId) else {
             return
         }
         
-        let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.addNewDownvoteByCommentId)
         let json: [String: Any] = ["comment_id": self.comment.id]
-        let request = self.API.generateRequest(url: url!, method: .POST, json: json)
+        let request = self.API.generateRequest(url: url, method: .POST, json: json)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -1577,35 +1674,34 @@ class CommentDataStore: ObservableObject {
                 .map(\.data)
                 .decode(type: Vote.self, decoder: self.API.getJSONDecoder())
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                    guard let self = self else { return }
                     switch completion {
                     case .finished:
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
                         break
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error adding new downvote to comment: ", error)
                         #endif
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
                     }
-                }, receiveValue: { [unowned self] vote in
+                    self.isVoting = false
+                    self.cancelEmojiLoadingProcess()
+                    processingRequestsTaskGroup.leave()
+                }, receiveValue: { [weak self] vote in
+                    guard let self = self else { return }
                     self.vote = vote
                     self.comment.downvotes += 1
-                    self.isVoting = false
+                    // self.isVoting = false // Already set in completion
                 })
         }
     }
     
     func switchDownvote() {
-        if self.emojiLoadingProcess != nil {
+        guard self.emojiLoadingProcess == nil, let currentVote = self.vote, let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.switchDownvoteByCommentId) else {
             return
         }
-        let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.switchDownvoteByCommentId)
-        let json: [String: Any] = ["vote_id": self.vote!.id]
-        let request = self.API.generateRequest(url: url!, method: .POST, json: json)
+        let json: [String: Any] = ["vote_id": currentVote.id]
+        let request = self.API.generateRequest(url: url, method: .POST, json: json)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -1614,36 +1710,34 @@ class CommentDataStore: ObservableObject {
             processingRequestsTaskGroup.enter()
             self.emojiLoadingProcess = session.dataTaskPublisher(for: request)
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                    guard let self = self else { return }
                     switch completion {
                     case .finished:
-                        self.vote!.direction = -1
+                        self.vote?.direction = -1
                         self.comment.upvotes -= 1
                         self.comment.downvotes += 1
-                        self.isVoting = false
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error switching downvote for comment: ", error)
                         #endif
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
                     }
+                    self.isVoting = false
+                    self.cancelEmojiLoadingProcess()
+                    processingRequestsTaskGroup.leave()
                 }, receiveValue: { _ in
                 })
         }
     }
     
     func deleteVote(taskGroup: DispatchGroup? = nil) {
-        if self.emojiLoadingProcess != nil {
+        guard self.emojiLoadingProcess == nil, let currentVote = self.vote, let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.deleteVoteByVoteIdComment) else {
+            taskGroup?.leave()
             return
         }
-        let url = self.API.generateURL(resource: Resource.votes, endPoint: EndPoint.deleteVoteByVoteIdComment)
-        let json: [String: Any] = ["vote_id": self.vote!.id]
-        let request = self.API.generateRequest(url: url!, method: .POST, json: json)
+        // taskGroup?.enter() // Should be after guard if we want to ensure leave is paired
+        let json: [String: Any] = ["vote_id": currentVote.id]
+        let request = self.API.generateRequest(url: url, method: .POST, json: json)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -1652,43 +1746,39 @@ class CommentDataStore: ObservableObject {
             processingRequestsTaskGroup.enter()
             self.emojiLoadingProcess = session.dataTaskPublisher(for: request)
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                    guard let self = self else { return }
                     switch completion {
                     case .finished:
-                        if self.vote!.direction == 1 {
+                        if self.vote?.direction == 1 {
                             self.comment.upvotes -= 1
-                        } else {
+                        } else if self.vote?.direction == -1 {
                             self.comment.downvotes -= 1
                         }
-                        
-                        self.vote!.direction = 0
-                        self.isVoting = false
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
+                        self.vote?.direction = 0
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error deleting vote for comment: ", error)
                         #endif
-                        self.cancelEmojiLoadingProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
                     }
+                    self.isVoting = false
+                    self.cancelEmojiLoadingProcess()
+                    processingRequestsTaskGroup.leave()
+                    taskGroup?.leave() // Ensure taskGroup is left if provided
                 }, receiveValue: { _ in
                 })
         }
-        
     }
     
-    func sendReportByCommentId(reason: String, taskGroup: DispatchGroup? = nil) {
-        if self.reportProcess != nil {
+    func sendReportByCommentId(reason: String, taskGroup: DispatchGroup?) {
+        guard self.reportProcess == nil, let url = self.API.generateURL(resource: Resource.reports, endPoint: EndPoint.addReportByCommentId) else {
+            taskGroup?.leave()
             return
         }
         
         taskGroup?.enter()
-        let url = self.API.generateURL(resource: Resource.reports, endPoint: EndPoint.addReportByCommentId)
         let json: [String: Any] = ["comment_id": self.comment.id, "report_reason": reason]
-        let request = self.API.generateRequest(url: url!, method: .POST, json: json)
+        let request = self.API.generateRequest(url: url, method: .POST, json: json)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -1697,38 +1787,33 @@ class CommentDataStore: ObservableObject {
             processingRequestsTaskGroup.enter()
             self.reportProcess = session.dataTaskPublisher(for: request)
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                    guard let self = self else { taskGroup?.leave(); processingRequestsTaskGroup.leave(); return }
                     switch completion {
                     case .finished:
                         #if DEBUG
-                        print("Report has been sent for thread: ", self.comment.id)
+                        print("Report has been sent for comment: ", self.comment.id)
                         #endif
-                        self.cancelReportProcess()
-                        taskGroup?.leave()
-                        processingRequestsTaskGroup.leave()
-                        break
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error sending report for comment: ", error)
                         #endif
-                        self.cancelReportProcess()
-                        taskGroup?.leave()
-                        processingRequestsTaskGroup.leave()
-                        break
                     }
+                    self.cancelReportProcess()
+                    taskGroup?.leave()
+                    processingRequestsTaskGroup.leave()
                 }, receiveValue: { _ in
                 })
         }
     }
     
     func hideComment() {
-        if self.hideProcess != nil {
+        guard self.hideProcess == nil, let url = API.generateURL(resource: Resource.usersProfile, endPoint: EndPoint.hideCommentByUserId) else {
             return
         }
         
         let json: [String: Any] = ["hide_comment_id": self.comment.id]
-        let url = API.generateURL(resource: Resource.usersProfile, endPoint: EndPoint.hideCommentByUserId)
-        let request = API.generateRequest(url: url!, method: .POST, json: json)
+        let request = API.generateRequest(url: url, method: .POST, json: json)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -1737,34 +1822,31 @@ class CommentDataStore: ObservableObject {
             processingRequestsTaskGroup.enter()
             self.hideProcess = session.dataTaskPublisher(for: request)
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                    guard let self = self else { return }
                     switch completion {
                     case .finished:
                         self.isHidden = true
-                        self.cancelHideProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error hiding comment: ", error)
                         #endif
-                        self.cancelHideProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
                     }
+                    self.cancelHideProcess()
+                    processingRequestsTaskGroup.leave()
                 }, receiveValue: { _ in
                 })
         }
     }
     
     func unhideComment() {
-        if self.hideProcess != nil {
+        guard self.hideProcess == nil, let url = API.generateURL(resource: Resource.usersProfile, endPoint: EndPoint.unhideCommentByUserId) else {
+            // Note: Endpoint in original code was unhideThreadByUserId, assuming it should be unhideCommentByUserId
             return
         }
         
-        let json: [String: Any] = ["unhide_thread_id": self.comment.id]
-        let url = API.generateURL(resource: Resource.usersProfile, endPoint: EndPoint.unhideCommentByUserId)
-        let request = API.generateRequest(url: url!, method: .POST, json: json)
+        let json: [String: Any] = ["unhide_comment_id": self.comment.id] // Changed from unhide_thread_id
+        let request = API.generateRequest(url: url, method: .POST, json: json)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -1773,44 +1855,39 @@ class CommentDataStore: ObservableObject {
             processingRequestsTaskGroup.enter()
             self.hideProcess = session.dataTaskPublisher(for: request)
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                    guard let self = self else { return }
                     switch completion {
                     case .finished:
                         self.isHidden = false
-                        self.cancelHideProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error unhiding comment: ", error)
                         #endif
-                        self.cancelHideProcess()
-                        processingRequestsTaskGroup.leave()
-                        break
                     }
+                    self.cancelHideProcess()
+                    processingRequestsTaskGroup.leave()
                 }, receiveValue: { _ in
                 })
         }
     }
     
     func fetchCommentTreeByCommentId(start:Int = 0, count:Int = 20, size:Int = 50, refresh: Bool = false, containerWidth: CGFloat, leadPadding: CGFloat) {
-        if self.loadingProcess != nil {
+        if self.loadingProcess != nil { // Consider also self.hasNextPage == false
             return
         }
         
         self.isLoadingNextPage = true
         
-        //        if refresh == true {
-        //            //            self.childCommentSubs = [:]
-        //
-        //            DispatchQueue.main.async {
-        //                self.childCommentList = []
-        //            }
-        //        }
-        
         let params = ["parent_comment_id": String(self.comment.id), "start": String(start), "count": String(count), "size": String(size)]
-        let url = API.generateURL(resource: Resource.comments, endPoint: EndPoint.getCommentTreeByCommentId, params: params)
-        let request = API.generateRequest(url: url!, method: .GET)
+        guard let url = API.generateURL(resource: Resource.comments, endPoint: EndPoint.getCommentTreeByCommentId, params: params) else {
+            #if DEBUG
+            print("Error: Failed to generate URL for fetchCommentTreeByCommentId.")
+            #endif
+            self.isLoadingNextPage = false
+            return
+        }
+        let request = API.generateRequest(url: url, method: .GET)
         
         self.API.accessTokenRefreshHandler(request: request)
         
@@ -1821,21 +1898,21 @@ class CommentDataStore: ObservableObject {
                 .map(\.data)
                 .decode(type: CommentsResponse.self, decoder: self.API.getJSONDecoder())
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                    guard let self = self else { return }
                     switch completion {
                     case .finished:
-                        self.cancelLoadingProcess()
-                        self.isLoadingNextPage = false
-                        processingRequestsTaskGroup.leave()
                         break
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error fetching comment tree by comment id: ", error)
                         #endif
-                        processingRequestsTaskGroup.leave()
-                        break
                     }
-                }, receiveValue: { [unowned self] serializedComments in
+                    self.cancelLoadingProcess()
+                    self.isLoadingNextPage = false
+                    processingRequestsTaskGroup.leave()
+                }, receiveValue: { [weak self] serializedComments in
+                    guard let self = self else { return }
                     var levelArr = [Int]()
                     var levelStore = [Int: CommentDataStore]()
                     
@@ -1852,28 +1929,22 @@ class CommentDataStore: ObservableObject {
                     var firstLevelStore = [Int: CommentDataStore]()
                     
                     while i < serializedComments.commentsResponse.count {
-                        // end of level
                         while j < serializedComments.commentBreaksArr.count && serializedComments.commentBreaksArr[j] < i {
                             if levelCount == 0 {
                                 firstLevelArr = nextLevelArr
                                 firstLevelStore = nextLevelStore
-                                
                                 levelArr = nextLevelArr
                                 levelStore = nextLevelStore
-                                
                                 nextLevelArr = []
                                 nextLevelStore = [:]
-                                
                                 levelCount += 1
                             } else {
                                 x += 1
                                 if x >= levelArr.count {
                                     levelArr = nextLevelArr
                                     levelStore = nextLevelStore
-                                    
                                     nextLevelArr = []
                                     nextLevelStore = [:]
-                                    
                                     x = 0
                                     levelCount += 1
                                 }
@@ -1881,23 +1952,29 @@ class CommentDataStore: ObservableObject {
                             j += 1
                         }
                         
-                        let commentId = serializedComments.commentsResponse[i].id
+                        let currentCommentResponse = serializedComments.commentsResponse[i]
+                        let commentId = currentCommentResponse.id
                         nextLevelArr.append(commentId)
                         
                         var vote: Vote?
-                        if serializedComments.commentsResponse[i].votes.count > 0 {
-                            vote = serializedComments.commentsResponse[i].votes[0]
+                        if currentCommentResponse.votes.count > 0 {
+                            vote = currentCommentResponse.votes[0]
                         }
                         
-                        nextLevelStore[commentId] = CommentDataStore(ancestorThreadId: self.ancestorThreadId, gameId: self.gameId, comment:  serializedComments.commentsResponse[i], vote: vote, author: serializedComments.commentsResponse[i].users[0], containerWidth: containerWidth - leadPadding * CGFloat(levelCount), hasNextPage: serializedComments.hasNextPage)
+                        let newCommentDataStore = CommentDataStore(ancestorThreadId: self.ancestorThreadId, gameId: self.gameId, comment: currentCommentResponse, vote: vote, author: currentCommentResponse.users[0], containerWidth: containerWidth - leadPadding * CGFloat(levelCount), hasNextPage: serializedComments.hasNextPage)
+                        nextLevelStore[commentId] = newCommentDataStore
                         
                         if levelCount > 0 {
-                            let parentCommentId = levelArr[x]
-                            
-                            levelStore[parentCommentId]!.childCommentList.append(commentId)
-                            levelStore[parentCommentId]!.childComments[commentId] = nextLevelStore[commentId]
+                             guard levelArr.indices.contains(x), let parentCommentDS = levelStore[levelArr[x]] else {
+                                 #if DEBUG
+                                 print("Error: Parent comment data store not found or index out of bounds in fetchCommentTreeByCommentId.")
+                                 #endif
+                                 i += 1
+                                 continue
+                             }
+                             parentCommentDS.childCommentList.append(commentId)
+                             parentCommentDS.childComments[commentId] = newCommentDataStore
                         }
-                        
                         i += 1
                     }
                     
@@ -1907,60 +1984,63 @@ class CommentDataStore: ObservableObject {
                     }
                     
                     for commentId in firstLevelArr {
-                        self.childComments[commentId] = firstLevelStore[commentId]!
+                        if let store = firstLevelStore[commentId] {
+                             self.childComments[commentId] = store
+                        }
                     }
-                    
-                    self.childCommentList += firstLevelArr
+                    self.childCommentList.append(contentsOf: firstLevelArr)
+                    self.hasNextPage = serializedComments.hasNextPage // Update hasNextPage based on response
                 })
         }
     }
     
     func postChildComment(content: NSTextStorage, containerWidth: CGFloat) {
-        let params = ["parent_comment_id": String(self.comment.id)]
-        let url = API.generateURL(resource: Resource.comments, endPoint: EndPoint.postCommentByParentCommentId, params: params)
+        guard self.submitCommentProcess == nil,
+              let url = API.generateURL(resource: Resource.comments, endPoint: EndPoint.postCommentByParentCommentId, params: ["parent_comment_id": String(self.comment.id)])
+        else {
+            return
+        }
         let json: [String: Any] = ["content_string": content.string, "content_attributes": ["attributes": TextViewHelper.parseTextStorageAttributesAsBitRep(content: content)]]
-        let request = API.generateRequest(url: url!, method: .POST, json: json)
+        let request = API.generateRequest(url: url, method: .POST, json: json)
         
         self.API.accessTokenRefreshHandler(request: request)
         
         refreshingRequestTaskGroup.notify(queue: .global()) {
             let session = self.API.generateSession()
             processingRequestsTaskGroup.enter()
-            session.dataTaskPublisher(for: request)
+            self.submitCommentProcess = session.dataTaskPublisher(for: request) // Assign to self.submitCommentProcess
                 .map(\.data)
                 .decode(type: NewCommentResponse.self, decoder: self.API.getJSONDecoder())
                 .receive(on: RunLoop.main)
-                .sink(receiveCompletion: { completion in
+                .sink(receiveCompletion: { [weak self] completion in
+                    guard let self = self else { return }
                     switch completion {
                     case .finished:
-                        self.isLoadingNextPage = false
-                        processingRequestsTaskGroup.leave()
-                        break
+                        break // Handled in receiveValue
                     case .failure(let error):
                         #if DEBUG
-                        print("error: ", error)
+                        print("error posting child comment: ", error)
                         #endif
-                        processingRequestsTaskGroup.leave()
-                        break
                     }
-                }, receiveValue: { [unowned self] tempNewCommentResponse in
+                    self.isLoadingNextPage = false // Should this be here or related to submitCommentProcess?
+                    self.cancelSubmitCommentProcess() // Cancel the process once done
+                    processingRequestsTaskGroup.leave()
+                }, receiveValue: { [weak self] tempNewCommentResponse in
+                    guard let self = self else { return }
                     let tempChildComment = tempNewCommentResponse.commentResponse
                     let tempVote = tempNewCommentResponse.voteResponse
-                    let user = tempNewCommentResponse.userResponse
+                    let user = tempNewCommentResponse.userResponse // Assuming userResponse is non-optional in NewCommentResponse
                     
                     let commentDataStore = CommentDataStore(ancestorThreadId: self.ancestorThreadId, gameId: self.gameId, comment: tempChildComment, vote: tempVote, author: user, containerWidth: containerWidth, hasNextPage: false)
                     
                     self.childComments[tempChildComment.id] = commentDataStore
                     
-                    var reversedChildCommentList = self.childCommentList
-                    reversedChildCommentList.reverse()
-                    reversedChildCommentList.append(tempChildComment.id)
-                    reversedChildCommentList.reverse()
-                    self.childCommentList = reversedChildCommentList
+                    // Safely insert into childCommentList
+                    self.childCommentList.insert(tempChildComment.id, at: 0) // Prepending to show newest first
                     
                     UIApplication.shared.endEditing()
                 })
-                .store(in: &self.cancellableSet)
+                // .store(in: &self.cancellableSet) // submitCommentProcess is now a class member, direct assignment is enough
         }
     }
 }

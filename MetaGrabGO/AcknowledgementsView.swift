@@ -21,7 +21,9 @@ struct AcknowledgementsView: View {
     
     var body: some View {
         ZStack {
-            appWideAssets.colors["notQuiteBlack"].edgesIgnoringSafeArea(.all)
+            // Assuming 'notQuiteBlack' and 'teal' keys exist in appWideAssets.colors.
+            // If they might be missing, these should also be safely unwrapped.
+            (appWideAssets.colors["notQuiteBlack"] ?? Color.black).edgesIgnoringSafeArea(.all)
             
             GeometryReader { a in
                 List {
@@ -32,7 +34,7 @@ struct AcknowledgementsView: View {
                         .padding()
                     }
                     .frame(width: a.size.width, alignment: .leading)
-                    .background(appWideAssets.colors["teal"]!)
+                    .background(appWideAssets.colors["teal"] ?? Color.gray) // Provide default color
                     .listRowInsets(.init(top: 0, leading: 0, bottom: 0, trailing: 0))
                     
                     if self.showAcknowledgements == false {
@@ -57,10 +59,19 @@ struct AcknowledgementsView: View {
                         HStack(spacing: 0) {
                             Spacer()
                             ForEach(appWideAssets.emojiArray, id: \.self) { emojiId in
-                                Image(uiImage: appWideAssets.emojis[emojiId]!!)
-                                    .resizable()
-                                    .frame(width: 25, height: 25)
-                                    .padding(.horizontal, 3)
+                                // Safely unwrap the emoji image. Provide a placeholder if not found.
+                                if let emojiUIImage = appWideAssets.emojis[emojiId], let actualImage = emojiUIImage {
+                                    Image(uiImage: actualImage)
+                                        .resizable()
+                                        .frame(width: 25, height: 25)
+                                        .padding(.horizontal, 3)
+                                } else {
+                                    // Placeholder for missing emoji
+                                    Image(systemName: "questionmark.circle")
+                                        .resizable()
+                                        .frame(width: 25, height: 25)
+                                        .padding(.horizontal, 3)
+                                }
                             }
                             Spacer()
                         }
@@ -75,7 +86,7 @@ struct AcknowledgementsView: View {
                         .padding()
                     }
                     .frame(width: a.size.width, alignment: .leading)
-                    .background(appWideAssets.colors["teal"]!)
+                    .background(appWideAssets.colors["teal"] ?? Color.gray) // Provide default color
                     .listRowInsets(.init(top: 0, leading: 0, bottom: 0, trailing: 0))
                     
                     VStack {
