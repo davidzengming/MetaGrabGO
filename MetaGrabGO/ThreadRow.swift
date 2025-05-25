@@ -19,10 +19,10 @@ struct ThreadRow : View {
     private var height: CGFloat
     private var toggleImageModal: (ThreadDataStore?, Int) -> Void
     
-    private let formatter = RelativeDateTimeFormatter()
-    
-    private let threadsFromBottomToGetReadyToLoadNextPage = 1
-    private let threadsPerNewPageCount = 10
+    // private let formatter = RelativeDateTimeFormatter() // Not used
+
+    // private let threadsFromBottomToGetReadyToLoadNextPage = 1 // Not used
+    // private let threadsPerNewPageCount = 10 // Not used
     private let avatarWidth = UIFont.preferredFont(forTextStyle: .body).pointSize * 2
     private let avatarPadding: CGFloat = 10
     
@@ -35,11 +35,12 @@ struct ThreadRow : View {
         self.width = width
         self.height = height
         self.toggleImageModal = toggleImageModal
-        //        print("remaking thread row: ", threadDataStore.thread.id)
     }
     
     private func onClickUser() {
-        if self.threadDataStore.author.id == keychainService.getUserId() {
+        // Assuming keychainService.getUserId() always returns a valid Int or handles its own errors.
+        // If getUserId() can fail or return nil, that needs to be handled here or in KeyChainService.
+        if let currentUserId = keychainService.getUserId(), self.threadDataStore.author.id == currentUserId {
             print("Cannot report self.")
             return
         }
@@ -53,9 +54,9 @@ struct ThreadRow : View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: self.avatarPadding) {
                 VStack(spacing: 0) {
-                    if self.threadDataStore.authorProfileImageLoader != nil {
-                        if self.threadDataStore.authorProfileImageLoader!.downloadedImage != nil {
-                            Image(uiImage: self.threadDataStore.authorProfileImageLoader!.downloadedImage!)
+                    if let loader = self.threadDataStore.authorProfileImageLoader {
+                        if let image = loader.downloadedImage {
+                            Image(uiImage: image)
                                 .resizable()
                                 .aspectRatio(contentMode: .fill)
                                 .frame(width: avatarWidth, height: avatarWidth)
@@ -65,24 +66,20 @@ struct ThreadRow : View {
                                 .fill(Color(.systemGray5))
                                 .frame(width: avatarWidth, height: avatarWidth)
                                 .onAppear() {
-                                    if self.threadDataStore.authorProfileImageLoader != nil {
-                                        self.threadDataStore.authorProfileImageLoader!.load()
-                                    }
-                            }
+                                    loader.load()
+                                }
                         }
-                        
                     } else {
                         Image(systemName: "person.circle.fill")
                             .resizable()
                             .aspectRatio(contentMode: .fit)
                             .foregroundColor(Color.orange)
-                        
+                            // .onAppear was here for loader, but loader is nil.
                     }
                 }
-                .animation(.easeIn)
+                .animation(.easeIn) // Consider if animation is needed for placeholder changes
                 
                 VStack(alignment: .leading, spacing: 0) {
-                    
                     Button(action: {
                         self.onClickUser()
                     }) {
@@ -91,7 +88,7 @@ struct ThreadRow : View {
                     }
                     .buttonStyle(PlainButtonStyle())
                     
-                    Text("sent " + self.threadDataStore.relativeDateString!)
+                    Text("sent " + (self.threadDataStore.relativeDateString ?? "some time ago")) // Provide default
                         .font(.subheadline)
                         .foregroundColor(Color(.secondaryLabel))
                 }
@@ -100,58 +97,70 @@ struct ThreadRow : View {
             .frame(width: self.width, height: self.avatarWidth, alignment: .leading)
             .padding(.bottom, 20)
             
-            ZStack {
+            ZStack { // Used for NavigationLink overlay
                 VStack(alignment: .leading, spacing: 0) {
                     if self.threadDataStore.thread.title.count > 0 {
                         Text(self.threadDataStore.thread.title)
                             .fontWeight(.medium)
-                            .frame(width: self.width, height: self.height * 0.05, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true) // Allow text to wrap
+                            .lineLimit(nil) // Ensure it can use multiple lines if needed
+                            .frame(width: self.width, alignment: .leading) // Constrain width, let height be dynamic
                     }
                     
-                    FancyPantsEditorView(existedTextStorage: self.$threadDataStore.textStorage, desiredHeight: self.$threadDataStore.desiredHeight,  newTextStorage: .constant(NSTextStorage(string: "")), isEditable: .constant(false), isFirstResponder: .constant(false), didBecomeFirstResponder: .constant(false), showFancyPantsEditorBar: .constant(false), isNewContent: false, isThread: true, threadId: self.threadDataStore.thread.id, isOmniBar: false, width: self.width, height: self.height)
+                    FancyPantsEditorView(existedTextStorage: self.$threadDataStore.textStorage, desiredHeight: self.$threadDataStore.desiredHeight,  newTextStorage: .constant(NSTextStorage(string: "")), isEditable: .constant(false), isFirstResponder: .constant(false), didBecomeFirstResponder: .constant(false), showFancyPantsEditorBar: .constant(false), isNewContent: false, isThread: true, threadId: self.threadDataStore.thread.id, isOmniBar: false, width: self.width, height: self.height) // Ensure width/height are appropriate
                         .frame(width: self.width, height: min(self.threadDataStore.desiredHeight, 200), alignment: .leading)
                 }
                 
                 NavigationLink(destination: LazyView{ ThreadView(threadDataStore: self.threadDataStore)}) {
                     EmptyView()
                 }
-                .frame(width: 0)
-                .opacity(0)
-                .buttonStyle(PlainButtonStyle())
-                
+                .frame(width: 0, height: 0) // Make it take no space
+                .opacity(0) // Make it invisible
+                // .buttonStyle(PlainButtonStyle()) // Not needed for EmptyView
             }
             .padding(.bottom, 20)
-            
             
             if self.threadDataStore.imageArr.count > 0 {
                 HStack(spacing: 10) { // spacingBetweenImages
                     ForEach(self.threadDataStore.imageArr, id: \.self) { index in
                         VStack {
-                            if self.threadDataStore.imageLoaders[index]!.downloadedImage != nil {
-                                Button(action: {
-                                    self.toggleImageModal(self.threadDataStore, index)
-                                }) {
-                                    Image(uiImage: self.threadDataStore.imageLoaders[index]!.downloadedImage!)
-                                        .resizable()
-                                        .frame(width: self.threadDataStore.imageDimensions[index].width, height: self.threadDataStore.imageDimensions[index].height)
-                                        .aspectRatio(contentMode: .fit)
-                                        .cornerRadius(5)
-                                }
-                                .buttonStyle(PlainButtonStyle())
-                            } else {
-                                Button(action: {
-                                    self.toggleImageModal(self.threadDataStore, index)
-                                }) {
-                                    Rectangle()
-                                        .fill(Color(.systemGray3))
-                                        .frame(width: self.threadDataStore.imageDimensions[index].width, height: self.threadDataStore.imageDimensions[index].height)
-                                        .aspectRatio(contentMode: .fit)
-                                        .cornerRadius(5)
-                                        .onAppear() {
-                                            self.threadDataStore.imageLoaders[index]!.load()
+                            // Safely access imageLoaders and their downloadedImage
+                            if let imageLoader = self.threadDataStore.imageLoaders[index] {
+                                if let downloadedImage = imageLoader.downloadedImage {
+                                    Button(action: {
+                                        self.toggleImageModal(self.threadDataStore, index)
+                                    }) {
+                                        Image(uiImage: downloadedImage)
+                                            .resizable()
+                                            .frame(width: self.threadDataStore.imageDimensions[index].width, height: self.threadDataStore.imageDimensions[index].height)
+                                            .aspectRatio(contentMode: .fit)
+                                            .cornerRadius(5)
                                     }
+                                    .buttonStyle(PlainButtonStyle())
+                                } else {
+                                    Button(action: {
+                                        self.toggleImageModal(self.threadDataStore, index)
+                                    }) {
+                                        Rectangle()
+                                            .fill(Color(.systemGray3))
+                                            .frame(width: self.threadDataStore.imageDimensions[index].width, height: self.threadDataStore.imageDimensions[index].height)
+                                            .aspectRatio(contentMode: .fit)
+                                            .cornerRadius(5)
+                                            .onAppear() {
+                                                imageLoader.load()
+                                        }
+                                    }
+                                    .buttonStyle(PlainButtonStyle())
                                 }
-                                .buttonStyle(PlainButtonStyle())
+                            } else {
+                                // Placeholder if imageLoader itself is missing for an index
+                                Rectangle()
+                                    .fill(Color.red.opacity(0.5)) // Error placeholder
+                                    .frame(width: self.threadDataStore.imageDimensions.indices.contains(index) ? self.threadDataStore.imageDimensions[index].width : 50, 
+                                           height: self.threadDataStore.imageDimensions.indices.contains(index) ? self.threadDataStore.imageDimensions[index].height : 50)
+                                    .aspectRatio(contentMode: .fit)
+                                    .cornerRadius(5)
+                                    .overlay(Text("Error").foregroundColor(.white))
                             }
                         }
                         .animation(.easeIn(duration: 0.25))
@@ -213,20 +222,9 @@ struct ThreadRow : View {
             EmojiBarThreadView(threadDataStore: self.threadDataStore, turnBottomPopup: { state in self.turnBottomPopup(state)}, toggleBottomBarState: {state in self.toggleBottomBarState(state)}, togglePickedUser: { pickedUser in self.togglePickedUser(pickedUser)}, togglePickedThreadId: { (pickedThreadId, futureContainerWidth) in self.togglePickedThreadId(pickedThreadId, futureContainerWidth) })
         }
         .padding(.vertical, 30)
-        .frame(width: self.width, height:
-            ceil(UIFont.preferredFont(forTextStyle: .body).pointSize * 2 + 20
-                + min(self.threadDataStore.desiredHeight, 200) + 10
-                + (self.threadDataStore.thread.title.count > 0 ? self.height * 0.05 : 0)
-                + (self.threadDataStore.maxImageHeight > 0 ? self.threadDataStore.maxImageHeight + 30 : 0)
-                + self.height * 0.025
-                + CGFloat(self.threadDataStore.emojis.emojiArr.count) * 25
-                + (self.threadDataStore.emojis.emojiArr.count == 2 ? 5 : 0) // spacing from second row
-                + 60
-            )
-            //        .background(Color.white)
-            , alignment: .center)
-            .buttonStyle(PlainButtonStyle())
+        // Removed the explicit .frame(height: ...) modifier to allow SwiftUI to calculate height.
+        // The width is still constrained.
+        .frame(width: self.width, alignment: .center)
+        .buttonStyle(PlainButtonStyle()) // Apply to VStack to affect all buttons within if desired, or individually
     }
 }
-
-

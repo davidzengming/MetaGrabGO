@@ -45,17 +45,7 @@ struct TimelineGamesView: View {
     init(timelineDataStore: TimelineDataStore) {
         self.timelineDataStore = timelineDataStore
         //        print("timeline view created")
-        
-        // List related
-        UITableView.appearance().backgroundColor = .clear
-        UITableViewCell.appearance().backgroundColor = .clear
-        
-        // To remove only extra separators below the list:
-        UITableView.appearance().tableFooterView = UIView()
-        // To remove all separators including the actual ones:
-        UITableView.appearance().separatorStyle = .none
-        
-        //        UITableView.appearance().separatorColor = .clear
+        // Appearance settings moved to AppDelegate
     }
     
     private func loadPrevPage() {

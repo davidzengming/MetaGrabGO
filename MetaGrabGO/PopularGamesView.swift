@@ -15,14 +15,7 @@ struct PopularGamesView: View {
     init(popularListDataStore: PopularListDataStore) {
         self.popularListDataStore = popularListDataStore
 //        print("popular games view created")
-        // List related
-        UITableView.appearance().backgroundColor = .clear
-        UITableViewCell.appearance().backgroundColor = .clear
-        
-        // To remove only extra separators below the list:
-        UITableView.appearance().tableFooterView = UIView()
-        // To remove all separators including the actual ones:
-        UITableView.appearance().separatorStyle = .none
+        // Appearance settings moved to AppDelegate
     }
     
     var body: some View {

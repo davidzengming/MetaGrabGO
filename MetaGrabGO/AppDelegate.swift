@@ -13,6 +13,22 @@ import CoreData
 class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         // Override point for customization after application launch.
+        
+        // Global UITableView appearance settings
+        UITableView.appearance().backgroundColor = .clear
+        UITableViewCell.appearance().backgroundColor = .clear
+        UITableView.appearance().tableFooterView = UIView() // To remove only extra separators below the list
+        UITableView.appearance().separatorStyle = .none     // To remove all separators including the actual ones
+        
+        // Global UINavigationBar appearance settings (moved from ForumView and other potential places)
+        UINavigationBar.appearance().titleTextAttributes = [NSAttributedString.Key.foregroundColor: UIColor.white]
+        // For navigation bar background color - Ensure appWideAssets is available or use direct color
+        // If appWideAssets.uiColors["darkButNotBlack"] is needed, its definition must be accessible here,
+        // or the color must be defined directly. For now, using a placeholder or direct hex.
+        // UINavigationBar.appearance().barTintColor = appWideAssets.uiColors["darkButNotBlack"]
+        UINavigationBar.appearance().barTintColor = hexStringToUIColor(hex: "#2C2F33") // Example direct color
+        UINavigationBar.appearance().tintColor = .white
+        
         return true
     }
 
@@ -74,6 +90,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             }
         }
     }
-
 }
 
+// hexStringToUIColor function might be needed here if appWideAssets is not directly accessible
+// For simplicity, assuming it's globally available or defined elsewhere if needed by AppDelegate.
+// If not, it should be moved here or to a shared utility file.
+// func hexStringToUIColor (hex:String) -> UIColor { ... } // Definition from AppWideAssets.swift

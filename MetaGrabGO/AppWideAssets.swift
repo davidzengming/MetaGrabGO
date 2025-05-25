@@ -12,7 +12,10 @@ let appWideAssets = AppWideAssets()
 struct AppWideAssets {
     // Emojis
     var emojiArray = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
-    var emojis = [
+    // Changed to UIImage? to reflect potential nil from UIImage(named:)
+    // If an image name is incorrect or missing, UIImage(named:) will return nil.
+    // Consumers of this dictionary should safely unwrap these images.
+    var emojis: [Int: UIImage?] = [
         0: UIImage(named: ":thumbs_up:"),
         1: UIImage(named: ":thumbs_down:"),
         2: UIImage(named: ":tongue_out:"),

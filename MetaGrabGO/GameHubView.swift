@@ -12,10 +12,7 @@ struct GameHubView: View {
     @EnvironmentObject private var userDataStore: UserDataStore
     
     init() {
-        // To remove only extra separators below the list:
-        // UITableView.appearance().tableFooterView = UIView()
-        // To remove all separators including the actual ones:
-        UITableView.appearance().separatorStyle = .none
+        // Appearance settings moved to AppDelegate
         //        let navBarAppearance = UINavigationBar.appearance()
         //
         //        let kern = 2
