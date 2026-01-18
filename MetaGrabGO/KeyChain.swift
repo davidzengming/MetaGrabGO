@@ -33,17 +33,13 @@ class KeyChain {
         let status: OSStatus = SecItemCopyMatching(query as CFDictionary, &dataTypeRef)
         
         if status == noErr {
-            return dataTypeRef as! Data?
+            return dataTypeRef as? Data
         } else {
             return nil
         }
     }
     
     class func createUniqueID() -> String {
-        let uuid: CFUUID = CFUUIDCreate(nil)
-        let cfStr: CFString = CFUUIDCreateString(nil, uuid)
-        
-        let swiftString: String = cfStr as String
-        return swiftString
+        return UUID().uuidString
     }
 }

@@ -410,17 +410,17 @@ struct TextView: UIViewRepresentable {
                 
             } else {
                 let lastAttributedChar = TextViewHelper.getLastChar(index: leftCaretPos, isRightSideCaret: isRightSideCaret, textStorage: textStorage)
-                
-                if lastAttributedChar != nil {
-                    let font = lastAttributedChar!.attribute(.font, at: 0, effectiveRange: nil) as! UIFont
-                    nextBoldState = font.isBold ? true : false
-                    nextItalicState = font.isItalic ? true : false
-                    nextStrikethroughState = lastAttributedChar!.attribute(NSAttributedString.Key.strikethroughStyle, at: 0, effectiveRange: nil) != nil ? true : false
-                    nextNumberedListState = lastAttributedChar!.attribute(NSAttributedString.Key.numberedListAttribute, at: 0, effectiveRange: nil) != nil ? true : false
-                    nextDashListState = lastAttributedChar!.attribute(NSAttributedString.Key.dashListAttribute, at: 0, effectiveRange: nil) != nil ? true : false
-                    
-                    if nextNumberedListState == true || nextDashListState == true {
-                        TextViewHelper.adjustLeftCursorFromForbiddenSpace(leftCaretPos: leftCaretPos, textStorage: textStorage, k: k, textView: textView, isNumberedList: nextNumberedListState ? true : false)
+
+                if let attrChar = lastAttributedChar,
+                   let font = attrChar.attribute(.font, at: 0, effectiveRange: nil) as? UIFont {
+                    nextBoldState = font.isBold
+                    nextItalicState = font.isItalic
+                    nextStrikethroughState = attrChar.attribute(NSAttributedString.Key.strikethroughStyle, at: 0, effectiveRange: nil) != nil
+                    nextNumberedListState = attrChar.attribute(NSAttributedString.Key.numberedListAttribute, at: 0, effectiveRange: nil) != nil
+                    nextDashListState = attrChar.attribute(NSAttributedString.Key.dashListAttribute, at: 0, effectiveRange: nil) != nil
+
+                    if nextNumberedListState || nextDashListState {
+                        TextViewHelper.adjustLeftCursorFromForbiddenSpace(leftCaretPos: leftCaretPos, textStorage: textStorage, k: k, textView: textView, isNumberedList: nextNumberedListState)
                     }
                 }
             }

@@ -261,8 +261,15 @@ struct APIClient {
                         print("Failed to convert jsonString back to data for AccessToken parsing")
                         return
                     }
-                    let accessTokenResponse: AccessToken = load(jsonData: jsonData)
-                    
+
+                    let accessTokenResponse: AccessToken
+                    do {
+                        accessTokenResponse = try load(jsonData: jsonData)
+                    } catch {
+                        print("Failed to decode AccessToken: \(error.localizedDescription)")
+                        return
+                    }
+
                     guard let accessTokenData = accessTokenResponse.access.data(using: .utf8) else {
                         print("Failed to convert new access token to data")
                         return
@@ -278,17 +285,6 @@ struct APIClient {
                 }.resume()
             }
         }
-    }
-    
-    func getJSONDecoder() -> JSONDecoder {
-                                }
-                            }
-                        }
-                    }
-                }.resume()
-            }
-        }
-        
     }
     
     func getJSONDecoder() -> JSONDecoder {

@@ -8,16 +8,28 @@
 
 import Foundation
 
-func load<T: Decodable>(jsonData: Data, as type: T.Type = T.self) -> T {
+enum JSONLoadError: LocalizedError {
+    case decodingFailed(type: String, underlyingError: Error)
+
+    var errorDescription: String? {
+        switch self {
+        case .decodingFailed(let type, let error):
+            return "Failed to decode JSON as \(type): \(error.localizedDescription)"
+        }
+    }
+}
+
+func load<T: Decodable>(jsonData: Data, as type: T.Type = T.self) throws -> T {
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    let dateFormat = DateFormatter()
+    dateFormat.locale = Locale(identifier: "en_US_POSIX")
+    dateFormat.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+    decoder.dateDecodingStrategy = .formatted(dateFormat)
+
     do {
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        let dateFormat = DateFormatter()
-        dateFormat.locale = Locale(identifier: "en_US_POSIX")
-        dateFormat.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
-        decoder.dateDecodingStrategy = .formatted(dateFormat)
-        return try(decoder.decode(T.self, from: jsonData))
+        return try decoder.decode(T.self, from: jsonData)
     } catch {
-        fatalError("Couldn't parse JSON file as \(T.self):\n\(error)")
+        throw JSONLoadError.decodingFailed(type: String(describing: T.self), underlyingError: error)
     }
 }
